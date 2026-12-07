@@ -41,6 +41,7 @@ PERSON_DEFAULTS = {
     "tts_entity": None,         # e.g. tts.home_assistant_cloud
     "announce_only_home": True,
     "person_entity": None,      # None = find the person linked to this HA user
+    "todo_list": None,          # a Home Assistant to-do list for refills and new scripts (todo.health)
     "paused_until": None,       # ISO date-time: no notifications or announcements until then
     # Reminders to fill in a check-in (mood, symptoms and so on).
     "checkins": {
@@ -163,6 +164,7 @@ def normalise_person_settings(data: dict) -> dict:
     s["speakers"] = [_entity(x, "media_player", "Speaker") for x in speakers if x]
     s["tts_entity"] = _entity(s["tts_entity"], "tts", "Voice")
     s["person_entity"] = _entity(s["person_entity"], "person", "Person")
+    s["todo_list"] = _entity(s["todo_list"], "todo", "To-do list")
     if s["paused_until"] in (None, ""):
         s["paused_until"] = None
     else:

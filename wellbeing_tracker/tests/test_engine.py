@@ -1406,3 +1406,51 @@ def test_skip_from_the_card_needs_no_reason(env):
     run(engine.answer_from_app("u1", dose_rows(db, v["id"])[0]["reminder_id"], "SKIP", None))
     dose = dose_rows(db, v["id"])[0]
     assert (dose["status"], dose["reason"]) == ("skipped", None)
+
+
+def todo_calls(ha):
+    return [(svc, d) for (dom, svc, d) in ha.calls if dom == "todo"]
+
+
+def test_refills_and_scripts_go_on_a_todo_list(env):
+    """Added when a warning starts, moved when its date changes, ticked off when it's dealt with."""
+    db, ha, clock, engine, med = env
+    c = supply_env(env, count=10, repeats=0, pack=56, expires="2027-06-01", warn_script=14)
+    run(engine.tick())
+    assert todo_calls(ha) == []  # no list chosen yet
+    engine.save_person("u1", {"todo_list": "todo.health"})
+    ha.reset()
+    run(engine.tick())
+    calls = todo_calls(ha)
+    assert ("add_item", {"entity_id": "todo.health", "item": "Refill Clonidine", "due_date": "2026-10-19",
+                         "description": "10 tablets left, runs out 19 Oct. From Wellbeing."}) in calls
+    # 10 left + no repeats at 2 a day: a new script by 19 Oct, inside the 14-day warning
+    [script] = [d for (svc, d) in calls if d["item"].startswith("See your doctor")]
+    assert script["item"] == "See your doctor for a new Clonidine script" and script["due_date"] == "2026-10-19"
+    # once each
+    ha.reset()
+    run(engine.tick())
+    assert todo_calls(ha) == []
+    # a refill clears the refill (ticked off); the script still stands, its date moves
+    engine.refill("u1", c["id"], {"quantity": 16})
+    ha.reset()
+    run(engine.tick())
+    calls = todo_calls(ha)
+    assert ("update_item", {"entity_id": "todo.health", "item": "Refill Clonidine", "status": "completed"}) in calls
+    [moved] = [d for (svc, d) in calls if svc == "update_item" and d["item"].startswith("See your doctor")]
+    assert moved["due_date"] == "2026-10-27"  # 26 left at 2 a day
+    # a new script clears that too
+    engine.refill("u1", c["id"], {"quantity": 56, "new_script": {"repeats": 5, "expires": "2027-10-01"}})
+    ha.reset()
+    run(engine.tick())
+    assert ("update_item", {"entity_id": "todo.health", "item": "See your doctor for a new Clonidine script",
+                            "status": "completed"}) in todo_calls(ha)
+    with db.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM supply_todos").fetchone()[0] == 0
+
+
+def test_todo_list_must_be_a_todo_entity(env):
+    db, ha, clock, engine, med = env
+    with pytest.raises(ValidationError):
+        engine.save_person("u1", {"todo_list": "light.kitchen"})
+    assert engine.save_person("u1", {"todo_list": None})["todo_list"] is None

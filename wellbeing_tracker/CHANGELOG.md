@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.31.0
+
+**Refills and new scripts on a to-do list.**
+
+- **Settings → Supply and scripts → Add to a to-do list**: choose a Home Assistant to-do list (a Local To-do list such as Health). When a medicine runs low, "Refill Clonidine" goes on it, due the day you'd run out (or the first day you're allowed to refill). When you need a new script, "See your doctor for a new Clonidine script" goes on it, due by the date you need it.
+- Each is added once, its due date moves if your supply changes, and it's ticked off by itself when you log the refill or the new script. Apps that show the list, like Stimworld, get them too.
+
 ## 0.30.0
 
 **Taken at, on the dashboard card.**

@@ -282,6 +282,7 @@ class Engine:
                 self._hydration(conn, now, out)
                 self._good_things(conn, now, out)
                 self._supply_alerts(conn, now, out)
+                self._supply_todos(conn, now, out)
             await self._flush(out)
             await self._send_due(now)
         if self._next_source_sync is None or now >= self._next_source_sync:
@@ -1756,6 +1757,9 @@ class Engine:
                         "entity_id": call[1], "datetime": call[2].strftime("%Y-%m-%d %H:%M:%S")})
                 elif kind == "announce":
                     await self._announce(call[1], call[3])
+                elif kind == "todo":
+                    data = {k: v for k, v in call[3].items() if v not in (None, "")}
+                    await self.ha.call_service("todo", call[2], {"entity_id": call[1], **data})
             except Exception:
                 log.exception("Home Assistant call %s failed", kind)
 
@@ -2064,6 +2068,58 @@ class Engine:
                                                  "message": message, "data": data})
                 out.add("event", r["user_id"], None, kind, [{"name": r["name"], "time": None}], "supply")
 
+
+    TODO_TITLES = {
+        "refill": "Refill {name}",
+        "script": "See your doctor for a new {name} script",
+    }
+
+    def _supply_todos(self, conn, now: datetime, out: Outbox) -> None:
+        """Keep refills and new scripts on the person's to-do list: added when a warning starts,
+        moved when its date changes, ticked off when it clears (a refill logged, a new script)."""
+        today = self._local_today(now)
+        lists = {r["user_id"]: person_settings(json.loads(r["settings"])).get("todo_list")
+                 for r in conn.execute("SELECT user_id, settings FROM person_settings")}
+        rows = conn.execute(
+            "SELECT t.*, s.settings AS supply FROM trackers t JOIN supplies s ON s.tracker_id = t.id"
+        ).fetchall()
+        wanted: dict[tuple[int, str], dict] = {}
+        for r in rows:
+            todo_list = lists.get(r["user_id"])
+            if not todo_list or r["hidden"] or not json.loads(r["supply"]).get("enabled"):
+                continue
+            tracker = {**dict(r), "config": json.loads(r["config"] or "{}")}
+            st = self._supply_view(conn, tracker, now)["status"]
+            kinds = {a["kind"] for a in st["alerts"]}
+            left = f"{st['stock']:g} {st['word']} left" + (f", runs out {st['runs_out_text']}" if st["runs_out_text"] else "")
+            if kinds & {"low", "out"}:
+                due = st["refill_from"] or (today.isoformat() if "out" in kinds else st["runs_out"])
+                wanted[(r["id"], "refill")] = {"list": todo_list, "user_id": r["user_id"], "due": due,
+                                               "summary": self.TODO_TITLES["refill"].format(name=r["name"]),
+                                               "description": f"{left}. From Wellbeing."}
+            if "script" in kinds:
+                due = max(st["script_by"], today.isoformat()) if st["script_by"] else today.isoformat()
+                wanted[(r["id"], "script")] = {"list": todo_list, "user_id": r["user_id"], "due": due,
+                                               "summary": self.TODO_TITLES["script"].format(name=r["name"]),
+                                               "description": f"New script needed by {st['script_by_text'] or 'now'}. {left}. From Wellbeing."}
+        have = {(x["tracker_id"], x["kind"]): dict(x) for x in conn.execute("SELECT * FROM supply_todos")}
+        for key, was in have.items():
+            if key not in wanted or wanted[key]["list"] != was["todo_list"]:
+                # dealt with (or the list changed): tick it off where it was
+                out.add("todo", was["todo_list"], "update_item", {"item": was["summary"], "status": "completed"})
+                conn.execute("DELETE FROM supply_todos WHERE tracker_id = ? AND kind = ?", key)
+        for key, w in wanted.items():
+            was = have.get(key)
+            if was and was["todo_list"] == w["list"]:
+                if (w["due"] or None) != (was["due"] or None):
+                    out.add("todo", w["list"], "update_item", {"item": was["summary"], "due_date": w["due"],
+                                                               "description": w["description"]})
+                    conn.execute("UPDATE supply_todos SET due = ? WHERE tracker_id = ? AND kind = ?", (w["due"], *key))
+                continue
+            out.add("todo", w["list"], "add_item", {"item": w["summary"], "due_date": w["due"],
+                                                    "description": w["description"]})
+            conn.execute("INSERT OR REPLACE INTO supply_todos (tracker_id, kind, todo_list, summary, due, added_at) "
+                         "VALUES (?, ?, ?, ?, ?, ?)", (*key, w["list"], w["summary"], w["due"], iso(now)))
 
     # ================= nights of sleep =================
 

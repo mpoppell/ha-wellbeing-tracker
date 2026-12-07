@@ -116,6 +116,8 @@ Tap a medication's name on Check-in, then **Set up**:
 
 The medication's sheet shows "About 28 days left", when it runs out, repeats left and **New script needed by**, with a small **Refill** button. A new script is needed when your supply plus the repeats left would run out, or when the script ends, whichever comes first.
 
+**Add to a to-do list** (in Settings → Supply and scripts): choose a Home Assistant to-do list, and "Refill …" and "See your doctor for a new … script" go on it when their warnings start, each with its due date. They tick themselves off when you log the refill or the new script. Apps that show that list (Stimworld, for one) show them too.
+
 **Settings → Supply and scripts** puts it together: "See your doctor by 4 Nov for a new Vyvanse script. Then Clonidine by 12 Dec." Use it to plan your next appointment.
 
 Check-in shows one warning under a medication, only when something needs doing. Warnings are also sent to your devices once (between 9am and 8pm) and fire a `wellbeing_tracker_reminder` event with `type: supply` and `stage` set to `low`, `out` or `script`.

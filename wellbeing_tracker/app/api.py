@@ -311,6 +311,7 @@ def build_router(current_user) -> APIRouter:
             "phones": phones,
             "targets": targets,
             "speakers": entities("media_player"),
+            "todo_lists": entities("todo"),
             "voices": entities("tts"),
             "toggles": entities("input_boolean"),
             "datetimes": [

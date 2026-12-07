@@ -1478,6 +1478,40 @@ function supplyCallout(t) {
 const plainNum = (n) => fmtNum(n);
 
 // "See your doctor by 22 Oct, for a new Clonidine script." The earliest across every medicine.
+function todoName(entity) {
+  const found = (haOptionsCache && haOptionsCache.todo_lists || []).find((x) => x.entity_id === entity);
+  const raw = entity.replace(/^todo\./, "").replace(/_/g, " ");
+  return found ? found.name : raw.charAt(0).toUpperCase() + raw.slice(1);
+}
+
+/* Refills and new scripts on a Home Assistant to-do list (and from there into Stimworld or any app
+   that shows the list): added when a warning starts, ticked off when you log the refill or new script. */
+async function openTodoListSheet(view) {
+  const sheet = document.getElementById("sheet");
+  const ha = await haOptions();
+  const current = (state.person && state.person.todo_list) || "";
+  const pick = el("select", { name: "todo_list" },
+    el("option", { value: "" }, "Don't add them to a list"),
+    (ha.todo_lists || []).map((x) => el("option", { value: x.entity_id, selected: x.entity_id === current }, x.name)));
+  const save = async () => {
+    try {
+      state.person = await api("PUT", "api/reminders/settings", { todo_list: pick.value || null });
+      sheet.close();
+      toast(pick.value ? `Refills and scripts go on ${todoName(pick.value)}` : "Not adding to a to-do list");
+      await redraw();
+    } catch (err) { toast(err.message); }
+  };
+  sheet.replaceChildren(el("div", { class: "sheet-body" },
+    el("h2", {}, "Add to a to-do list"),
+    el("p", { class: "row-sub", style: "margin:-8px 0 14px" },
+      "When a medicine is running low, \"Refill\" goes on the list, due the day you'd run out (or the first day you're allowed to refill). When you need a new script, \"See your doctor\" goes on it, due by the date you need it. Each is ticked off when you log the refill or the new script."),
+    (ha.todo_lists || []).length ? field("To-do list", pick) : el("p", { class: "hint" }, "No to-do lists in Home Assistant yet. Add one with the Local To-do integration."),
+    el("div", { class: "actions" },
+      el("button", { type: "button", class: "primary", onclick: save }, "Save"),
+      el("button", { type: "button", class: "link", onclick: () => sheet.close() }, "Cancel"))));
+  sheet.showModal();
+}
+
 function doctorLine(supply, meds) {
   const name = (id) => (meds.find((t) => t.id === id) || {}).name;
   const due = supply.filter((x) => x.status && x.status.script_by)
@@ -2799,6 +2833,10 @@ async function renderSettings(view) {
   const supplySection = meds.length ? el("section", { class: "group" },
     el("h2", {}, "Supply and scripts"),
     doctorLine(supply, meds),
+    el("div", { class: "panel", style: "margin-bottom:12px" },
+      settingRow("Add to a to-do list",
+        person && person.todo_list ? `Refills and new scripts go on ${todoName(person.todo_list)}` : "Off. Refills and new scripts can go on a Home Assistant to-do list",
+        () => openTodoListSheet(view))),
     el("div", { class: "panel" }, meds.map((t) => {
       const sup = byMed.get(t.id);
       const st = sup && sup.status;

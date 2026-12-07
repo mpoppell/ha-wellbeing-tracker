@@ -280,6 +280,19 @@ MIGRATIONS: list[str] = [
         PRIMARY KEY (tracker_id, night)
     );
     """,
+    # 17: refills and new scripts added to a Home Assistant to-do list, so each is added once,
+    # moved when its date changes, and ticked off when it's dealt with.
+    """
+    CREATE TABLE supply_todos (
+        tracker_id   INTEGER NOT NULL REFERENCES trackers(id) ON DELETE CASCADE,
+        kind         TEXT NOT NULL,
+        todo_list    TEXT NOT NULL,
+        summary      TEXT NOT NULL,
+        due          TEXT,
+        added_at     TEXT NOT NULL,
+        PRIMARY KEY (tracker_id, kind)
+    );
+    """,
 ]
 
 
