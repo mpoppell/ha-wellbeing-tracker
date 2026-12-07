@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import logging
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, timezone
@@ -283,7 +284,7 @@ class Engine:
                 self._hydration(conn, now, out)
                 self._good_things(conn, now, out)
                 self._supply_alerts(conn, now, out)
-                self._supply_todos(conn, now, out)
+                self._supply_todos(conn, now, out, lists)
                 self._dose_todos(conn, now, out, lists)
             await self._flush(out)
             await self._send_due(now)
@@ -2076,9 +2077,24 @@ class Engine:
         "script": "See your doctor for a new {name} script",
     }
 
-    def _supply_todos(self, conn, now: datetime, out: Outbox) -> None:
+    @staticmethod
+    def open_line() -> str:
+        """The last line of each to-do item: where to open Wellbeing in Home Assistant (apps that show
+        the list, Stimworld for one, turn it into a link)."""
+        if not os.environ.get("SUPERVISOR_TOKEN"):
+            return ""  # not running as a Home Assistant app
+        import socket
+        host = os.environ.get("HOSTNAME") or socket.gethostname() or ""  # the app's hostname is its slug, with dashes
+        slug = host.replace("-", "_") if "-" in host else ""
+        return f"\n\nOpen in Wellbeing: /hassio/ingress/{slug}" if slug else ""
+
+    GRACE = timedelta(minutes=2)  # a just-added item may not be on the list yet when it's read
+
+    def _supply_todos(self, conn, now: datetime, out: Outbox, seen: dict[str, list[dict]] | None = None) -> None:
         """Keep refills and new scripts on the person's to-do list: added when a warning starts,
-        moved when its date changes, ticked off when it clears (a refill logged, a new script)."""
+        moved when its date changes, ticked off when it clears (a refill logged, a new script).
+        One taken off the list by hand stays off until the warning clears or changes."""
+        seen = seen or {}
         today = self._local_today(now)
         lists = {r["user_id"]: person_settings(json.loads(r["settings"])).get("todo_list")
                  for r in conn.execute("SELECT user_id, settings FROM person_settings")}
@@ -2098,30 +2114,40 @@ class Engine:
                 due = st["refill_from"] or (today.isoformat() if "out" in kinds else st["runs_out"])
                 wanted[(r["id"], "refill")] = {"list": todo_list, "user_id": r["user_id"], "due": due,
                                                "summary": self.TODO_TITLES["refill"].format(name=r["name"]),
-                                               "description": f"{left}. From Wellbeing."}
+                                               "description": f"{left}. From Wellbeing.{self.open_line()}"}
             if "script" in kinds:
                 due = max(st["script_by"], today.isoformat()) if st["script_by"] else today.isoformat()
                 wanted[(r["id"], "script")] = {"list": todo_list, "user_id": r["user_id"], "due": due,
                                                "summary": self.TODO_TITLES["script"].format(name=r["name"]),
-                                               "description": f"New script needed by {st['script_by_text'] or 'now'}. {left}. From Wellbeing."}
+                                               "description": f"New script needed by {st['script_by_text'] or 'now'}. {left}. From Wellbeing.{self.open_line()}"}
         have = {(x["tracker_id"], x["kind"]): dict(x) for x in conn.execute("SELECT * FROM supply_todos")}
         for key, was in have.items():
+            items = seen.get(was["todo_list"])
+            if (not was["dismissed"] and items is not None and now - parse(was["added_at"]) >= self.GRACE
+                    and not any(i.get("summary") == was["summary"] for i in items)):
+                # taken off the list by hand (closed in Stimworld, say): leave it off for now
+                conn.execute("UPDATE supply_todos SET dismissed = 1 WHERE tracker_id = ? AND kind = ?", key)
+                was["dismissed"] = 1
             if key not in wanted or wanted[key]["list"] != was["todo_list"]:
                 # dealt with (or the list changed): tick it off where it was
-                out.add("todo", was["todo_list"], "update_item", {"item": was["summary"], "status": "completed"})
+                if not was["dismissed"]:
+                    out.add("todo", was["todo_list"], "update_item", {"item": was["summary"], "status": "completed"})
                 conn.execute("DELETE FROM supply_todos WHERE tracker_id = ? AND kind = ?", key)
         for key, w in wanted.items():
             was = have.get(key)
             if was and was["todo_list"] == w["list"]:
-                if (w["due"] or None) != (was["due"] or None):
+                if was["dismissed"]:
+                    continue
+                if (w["due"] or None) != (was["due"] or None) or w["description"] != was.get("description"):
                     out.add("todo", w["list"], "update_item", {"item": was["summary"], "due_date": w["due"],
                                                                "description": w["description"]})
-                    conn.execute("UPDATE supply_todos SET due = ? WHERE tracker_id = ? AND kind = ?", (w["due"], *key))
+                    conn.execute("UPDATE supply_todos SET due = ?, description = ? WHERE tracker_id = ? AND kind = ?",
+                                 (w["due"], w["description"], *key))
                 continue
             out.add("todo", w["list"], "add_item", {"item": w["summary"], "due_date": w["due"],
                                                     "description": w["description"]})
-            conn.execute("INSERT OR REPLACE INTO supply_todos (tracker_id, kind, todo_list, summary, due, added_at) "
-                         "VALUES (?, ?, ?, ?, ?, ?)", (*key, w["list"], w["summary"], w["due"], iso(now)))
+            conn.execute("INSERT OR REPLACE INTO supply_todos (tracker_id, kind, todo_list, summary, due, added_at, description) "
+                         "VALUES (?, ?, ?, ?, ?, ?, ?)", (*key, w["list"], w["summary"], w["due"], iso(now), w["description"]))
 
     # ----- doses on the to-do list -----
 
@@ -2130,7 +2156,8 @@ class Engine:
         if not hasattr(self.ha, "get_todo_items"):
             return {}
         with self.db.connect() as conn:
-            lists = [r[0] for r in conn.execute("SELECT DISTINCT todo_list FROM dose_todos")]
+            lists = [r[0] for r in conn.execute(
+                "SELECT todo_list FROM dose_todos UNION SELECT todo_list FROM supply_todos")]
         seen = {}
         for entity in lists:
             try:
@@ -2147,6 +2174,7 @@ class Engine:
         time. Ticking one off there (or in Stimworld, which shows the list) logs it as taken. Answering
         it here ticks it off the list (taken) or takes it off (skipped, missed)."""
         rows = {r["dose_id"]: dict(r) for r in conn.execute("SELECT * FROM dose_todos")}
+        gone: set[int] = set()
         # what the list says: learn each item's id, and log the ones ticked off
         for dose_id, row in rows.items():
             items = seen.get(row["todo_list"])
@@ -2161,6 +2189,16 @@ class Engine:
                     conn.execute("UPDATE dose_todos SET uid = ? WHERE dose_id = ?", (match["uid"], dose_id))
                 continue
             item = next((i for i in items if i.get("uid") == row["uid"]), None)
+            if item is None:
+                # taken off the list (closed in Stimworld, say): skipped, not taken
+                dose = conn.execute("SELECT * FROM doses WHERE id = ?", (dose_id,)).fetchone()
+                if dose and dose["status"] in ("due", "scheduled"):
+                    info = self._resolve(conn, dose, "skipped", now, "todo", None, out)
+                    out.add("event", dose["user_id"], dose["reminder_id"], "skipped", [info])
+                    self._rerender(conn, dose["reminder_id"], now, out)
+                conn.execute("DELETE FROM dose_todos WHERE dose_id = ?", (dose_id,))
+                gone.add(dose_id)
+                continue
             if item and item.get("status") == "completed":
                 dose = conn.execute("SELECT * FROM doses WHERE id = ?", (dose_id,)).fetchone()
                 if dose and dose["status"] in ("due", "scheduled"):
@@ -2186,7 +2224,10 @@ class Engine:
             notes = " ".join(x for x in (info["amount"] and f"{info['amount']}.", info["notes"]) if x)
             wanted[d["id"]] = {"list": todo_list, "summary": f"Take {info['name']} ({describe_time(d['local_time'])})",
                                "due": due.strftime("%Y-%m-%d %H:%M:%S"),
-                               "description": f"{notes + ' ' if notes else ''}From Wellbeing. Tick it off to log it as taken."}
+                               "description": f"{notes + ' ' if notes else ''}From Wellbeing. Tick it off to log it as taken, "
+                                              f"or close it to skip it.{self.open_line()}"}
+        for dose_id in gone:
+            rows.pop(dose_id, None)
         for dose_id, row in rows.items():
             w = wanted.get(dose_id)
             if w and w["list"] == row["todo_list"]:

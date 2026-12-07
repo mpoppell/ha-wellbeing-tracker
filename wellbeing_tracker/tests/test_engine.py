@@ -34,7 +34,7 @@ class FakeHA:
     todo_items: dict = {}
 
     async def get_todo_items(self, entity_id):
-        return self.todo_items.get(entity_id, [])
+        return self.todo_items.get(entity_id)  # None: a list the test hasn't set up, so not read
 
     # helpers for assertions
     def notifications(self, service="mobile_app_s26u"):
@@ -1430,6 +1430,8 @@ def test_refills_and_scripts_go_on_a_todo_list(env):
     calls = todo_calls(ha)
     assert ("add_item", {"entity_id": "todo.health", "item": "Refill Clonidine", "due_date": "2026-10-19",
                          "description": "10 tablets left, runs out 19 Oct. From Wellbeing."}) in calls
+    with db.connect() as conn:
+        conn.execute("UPDATE supply_todos SET added_at = '2026-10-01T00:00:00+11:00'")  # long enough ago
     # 10 left + no repeats at 2 a day: a new script by 19 Oct, inside the 14-day warning
     [script] = [d for (svc, d) in calls if d["item"].startswith("See your doctor")]
     assert script["item"] == "See your doctor for a new Clonidine script" and script["due_date"] == "2026-10-19"
@@ -1437,20 +1439,27 @@ def test_refills_and_scripts_go_on_a_todo_list(env):
     ha.reset()
     run(engine.tick())
     assert todo_calls(ha) == []
+    # closing the script reminder on the list (in Stimworld, say) keeps it off while it still stands
+    ha.todo_items["todo.health"] = [{"summary": "Refill Clonidine", "uid": "r1", "status": "needs_action"}]
+    run(engine.tick())
+    with db.connect() as conn:
+        assert conn.execute("SELECT dismissed FROM supply_todos WHERE kind = 'script'").fetchone()[0] == 1
+    ha.todo_items.pop("todo.health")
+    ha.reset()
+    run(engine.tick())
+    assert not [d for (svc, d) in todo_calls(ha) if d["item"].startswith("See your doctor")]
     # a refill clears the refill (ticked off); the script still stands, its date moves
     engine.refill("u1", c["id"], {"quantity": 16})
     ha.reset()
     run(engine.tick())
     calls = todo_calls(ha)
     assert ("update_item", {"entity_id": "todo.health", "item": "Refill Clonidine", "status": "completed"}) in calls
-    [moved] = [d for (svc, d) in calls if svc == "update_item" and d["item"].startswith("See your doctor")]
-    assert moved["due_date"] == "2026-10-27"  # 26 left at 2 a day
-    # a new script clears that too
+    assert not [d for (svc, d) in calls if d["item"].startswith("See your doctor")]  # closed: left alone
+    # a new script clears it; it was closed, so there's nothing to tick off
     engine.refill("u1", c["id"], {"quantity": 56, "new_script": {"repeats": 5, "expires": "2027-10-01"}})
     ha.reset()
     run(engine.tick())
-    assert ("update_item", {"entity_id": "todo.health", "item": "See your doctor for a new Clonidine script",
-                            "status": "completed"}) in todo_calls(ha)
+    assert not [d for (svc, d) in todo_calls(ha) if d["item"].startswith("See your doctor")]
     with db.connect() as conn:
         assert conn.execute("SELECT COUNT(*) FROM supply_todos").fetchone()[0] == 0
 
@@ -1475,7 +1484,7 @@ def test_doses_go_on_the_todo_list_and_ticking_off_logs_them(env):
     run(engine.tick())
     adds = [d_ for (svc, d_) in todo_calls(ha) if svc == "add_item"]
     assert {"entity_id": "todo.health", "item": "Take Vyvanse (8am)", "due_datetime": "2026-10-14 08:00:00",
-            "description": "From Wellbeing. Tick it off to log it as taken."} in adds
+            "description": "From Wellbeing. Tick it off to log it as taken, or close it to skip it."} in adds
     assert len(adds) == 2
     # the list as Home Assistant has it: Stimworld ticks off Vyvanse
     ha.todo_items["todo.health"] = [{"summary": "Take Vyvanse (8am)", "uid": "a1", "status": "needs_action"},
@@ -1509,3 +1518,20 @@ def test_doses_can_stay_off_the_todo_list(env):
     ha.reset()
     run(engine.tick())
     assert [svc for (svc, _) in todo_calls(ha) if svc == "add_item"] == []
+
+
+
+def test_closing_a_dose_on_the_list_skips_it(env):
+    db, ha, clock, engine, med = env
+    v = med("Vyvanse")
+    schedule(engine, v["id"], times=["08:00"])
+    engine.save_person("u1", {"todo_list": "todo.health"})
+    clock.set("2026-10-14T08:00")
+    run(engine.tick())
+    ha.todo_items["todo.health"] = [{"summary": "Take Vyvanse (8am)", "uid": "a1", "status": "needs_action"}]
+    run(engine.tick())
+    ha.todo_items["todo.health"] = []  # closed in Stimworld
+    ha.reset()
+    run(engine.tick())
+    assert dose_rows(db, v["id"])[0]["status"] == "skipped"
+    assert todo_calls(ha) == []  # nothing to take off: it's gone already

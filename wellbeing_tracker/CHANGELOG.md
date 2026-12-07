@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.33.0
+
+- **Close a dose on the to-do list to skip it.** Taking a dose's item off the list (closing it in Stimworld, say) logs it as skipped. Ticking it off still logs it as taken.
+- **Close a refill or script reminder to keep it off the list** until the warning clears or changes.
+- Each item ends with a link back to Wellbeing ("Open in Wellbeing: …"), which apps like Stimworld show as a button.
+
 ## 0.32.0
 
 **Medication doses on the to-do list too.**

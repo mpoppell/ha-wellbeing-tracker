@@ -304,6 +304,12 @@ MIGRATIONS: list[str] = [
         added_at     TEXT NOT NULL
     );
     """,
+    # 19: a refill or script reminder taken off the to-do list by hand stays off until things change;
+    # what its description last said (to bring older items up to date).
+    """
+    ALTER TABLE supply_todos ADD COLUMN dismissed INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE supply_todos ADD COLUMN description TEXT;
+    """,
 ]
 
 
