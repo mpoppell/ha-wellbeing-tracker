@@ -293,6 +293,17 @@ MIGRATIONS: list[str] = [
         PRIMARY KEY (tracker_id, kind)
     );
     """,
+    # 18: doses that are due, on the same to-do list as "Take X (8am)". uid is the list's own id for
+    # the item, once read back, so ticking it off there can log the dose as taken.
+    """
+    CREATE TABLE dose_todos (
+        dose_id      INTEGER PRIMARY KEY REFERENCES doses(id) ON DELETE CASCADE,
+        todo_list    TEXT NOT NULL,
+        summary      TEXT NOT NULL,
+        uid          TEXT,
+        added_at     TEXT NOT NULL
+    );
+    """,
 ]
 
 

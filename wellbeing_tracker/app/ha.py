@@ -104,6 +104,19 @@ class HomeAssistant:
             log.warning("%s.%s failed: %s", domain, service, err)
         return False
 
+    async def get_todo_items(self, entity_id: str) -> list[dict] | None:
+        """The items on a to-do list (summary, uid, status, due), or None if it can't be read."""
+        if not self.token:
+            return None
+        try:
+            resp = await self._http().post("/services/todo/get_items?return_response", json={"entity_id": entity_id})
+            if resp.status_code < 300:
+                return ((resp.json().get("service_response") or {}).get(entity_id) or {}).get("items") or []
+            log.warning("todo.get_items returned HTTP %s: %s", resp.status_code, resp.text[:200])
+        except (httpx.HTTPError, ValueError) as err:
+            log.warning("todo.get_items failed: %s", err)
+        return None
+
     async def fire_event(self, event_type: str, data: dict) -> bool:
         if not self.token:
             return False

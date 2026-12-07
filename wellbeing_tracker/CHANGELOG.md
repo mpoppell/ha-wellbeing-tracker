@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.32.0
+
+**Medication doses on the to-do list too.**
+
+- With a to-do list chosen (Settings → Supply and scripts → Add to a to-do list), each dose goes on it when it's due, as "Take Vyvanse (8am)", due at that time. Turn **Doses too** off to keep only refills and scripts there.
+- Ticking a dose off the list, or in an app that shows it such as Stimworld, logs it as taken in Wellbeing and clears the reminder on your phone.
+- Taking it in Wellbeing ticks it off the list. Skipping it, or missing it, takes it off the list.
+
 ## 0.31.0
 
 **Refills and new scripts on a to-do list.**

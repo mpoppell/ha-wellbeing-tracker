@@ -42,6 +42,7 @@ PERSON_DEFAULTS = {
     "announce_only_home": True,
     "person_entity": None,      # None = find the person linked to this HA user
     "todo_list": None,          # a Home Assistant to-do list for refills and new scripts (todo.health)
+    "todo_doses": True,         # and medication doses as they come due ("Take X (8am)")
     "paused_until": None,       # ISO date-time: no notifications or announcements until then
     # Reminders to fill in a check-in (mood, symptoms and so on).
     "checkins": {
@@ -143,7 +144,7 @@ def normalise_person_settings(data: dict) -> dict:
     ):
         raise ValidationError("Choose where to send reminders from the list")
     s["devices"] = list(dict.fromkeys(devices))
-    for key in ("group_doses", "undo", "swipe_away", "announce_only_home"):
+    for key in ("group_doses", "undo", "swipe_away", "announce_only_home", "todo_doses"):
         s[key] = bool(s[key])
     try:
         snooze = int(s["snooze_minutes"])

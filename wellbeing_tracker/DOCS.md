@@ -118,6 +118,8 @@ The medication's sheet shows "About 28 days left", when it runs out, repeats lef
 
 **Add to a to-do list** (in Settings → Supply and scripts): choose a Home Assistant to-do list, and "Refill …" and "See your doctor for a new … script" go on it when their warnings start, each with its due date. They tick themselves off when you log the refill or the new script. Apps that show that list (Stimworld, for one) show them too.
 
+With **Doses too** on (it is unless you turn it off), each medication dose goes on the same list when it's due, as "Take Vyvanse (8am)", due at that time. Ticking it off on the list, or in an app that shows the list such as Stimworld, logs it as taken, at the time you ticked it, and clears the phone reminder. Taking it in Wellbeing ticks it off the list; skipping or missing it takes it off. Wellbeing checks the list every time it checks for reminders, so a tick there shows up within a minute or so.
+
 **Settings → Supply and scripts** puts it together: "See your doctor by 4 Nov for a new Vyvanse script. Then Clonidine by 12 Dec." Use it to plan your next appointment.
 
 Check-in shows one warning under a medication, only when something needs doing. Warnings are also sent to your devices once (between 9am and 8pm) and fire a `wellbeing_tracker_reminder` event with `type: supply` and `stage` set to `low`, `out` or `script`.

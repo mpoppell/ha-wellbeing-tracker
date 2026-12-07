@@ -268,6 +268,7 @@ class Engine:
             await self._read_conditions(self.clock())
         except Exception:
             log.exception("Reading wake-up and condition sensors failed")
+        lists = await self._read_dose_lists()
         async with self.lock:
             now = self.clock()
             out = Outbox()
@@ -283,6 +284,7 @@ class Engine:
                 self._good_things(conn, now, out)
                 self._supply_alerts(conn, now, out)
                 self._supply_todos(conn, now, out)
+                self._dose_todos(conn, now, out, lists)
             await self._flush(out)
             await self._send_due(now)
         if self._next_source_sync is None or now >= self._next_source_sync:
@@ -2120,6 +2122,89 @@ class Engine:
                                                     "description": w["description"]})
             conn.execute("INSERT OR REPLACE INTO supply_todos (tracker_id, kind, todo_list, summary, due, added_at) "
                          "VALUES (?, ?, ?, ?, ?, ?)", (*key, w["list"], w["summary"], w["due"], iso(now)))
+
+    # ----- doses on the to-do list -----
+
+    async def _read_dose_lists(self) -> dict[str, list[dict]]:
+        """The to-do lists that have doses on them, as they stand now (to see which were ticked off)."""
+        if not hasattr(self.ha, "get_todo_items"):
+            return {}
+        with self.db.connect() as conn:
+            lists = [r[0] for r in conn.execute("SELECT DISTINCT todo_list FROM dose_todos")]
+        seen = {}
+        for entity in lists:
+            try:
+                items = await self.ha.get_todo_items(entity)
+            except Exception:
+                log.exception("Reading %s failed", entity)
+                items = None
+            if items is not None:
+                seen[entity] = items
+        return seen
+
+    def _dose_todos(self, conn, now: datetime, out: Outbox, seen: dict[str, list[dict]]) -> None:
+        """Medication doses that are due go on the person's to-do list as "Take X (8am)", due at that
+        time. Ticking one off there (or in Stimworld, which shows the list) logs it as taken. Answering
+        it here ticks it off the list (taken) or takes it off (skipped, missed)."""
+        rows = {r["dose_id"]: dict(r) for r in conn.execute("SELECT * FROM dose_todos")}
+        # what the list says: learn each item's id, and log the ones ticked off
+        for dose_id, row in rows.items():
+            items = seen.get(row["todo_list"])
+            if items is None:
+                continue
+            if not row["uid"]:
+                claimed = {r["uid"] for r in rows.values() if r["uid"]}
+                match = next((i for i in items if i.get("summary") == row["summary"] and i.get("status") == "needs_action"
+                              and i.get("uid") and i["uid"] not in claimed), None)
+                if match:
+                    row["uid"] = match["uid"]
+                    conn.execute("UPDATE dose_todos SET uid = ? WHERE dose_id = ?", (match["uid"], dose_id))
+                continue
+            item = next((i for i in items if i.get("uid") == row["uid"]), None)
+            if item and item.get("status") == "completed":
+                dose = conn.execute("SELECT * FROM doses WHERE id = ?", (dose_id,)).fetchone()
+                if dose and dose["status"] in ("due", "scheduled"):
+                    info = self._resolve(conn, dose, "taken", now, "todo", None, out)
+                    out.add("event", dose["user_id"], dose["reminder_id"], "taken", [info])
+                    self._rerender(conn, dose["reminder_id"], now, out)
+        # what should be on it
+        lists = {}
+        for r in conn.execute("SELECT user_id, settings FROM person_settings"):
+            p = person_settings(json.loads(r["settings"]))
+            if p.get("todo_list") and p.get("todo_doses"):
+                lists[r["user_id"]] = p["todo_list"]
+        wanted: dict[int, dict] = {}
+        for d in conn.execute(
+            "SELECT d.* FROM doses d JOIN trackers t ON t.id = d.tracker_id "
+            "WHERE d.status = 'due' AND t.kind = 'medication' AND t.hidden = 0"
+        ).fetchall():
+            todo_list = lists.get(d["user_id"])
+            if not todo_list:
+                continue
+            info = self._dose_info(conn, d)
+            due = parse(d["due_at"]).astimezone(self.tz)
+            notes = " ".join(x for x in (info["amount"] and f"{info['amount']}.", info["notes"]) if x)
+            wanted[d["id"]] = {"list": todo_list, "summary": f"Take {info['name']} ({describe_time(d['local_time'])})",
+                               "due": due.strftime("%Y-%m-%d %H:%M:%S"),
+                               "description": f"{notes + ' ' if notes else ''}From Wellbeing. Tick it off to log it as taken."}
+        for dose_id, row in rows.items():
+            w = wanted.get(dose_id)
+            if w and w["list"] == row["todo_list"]:
+                continue
+            dose = conn.execute("SELECT status FROM doses WHERE id = ?", (dose_id,)).fetchone()
+            item = row["uid"] or row["summary"]
+            if dose and dose["status"] == "taken":
+                out.add("todo", row["todo_list"], "update_item", {"item": item, "status": "completed"})
+            else:  # skipped, missed, or the list changed: not something done, so off the list
+                out.add("todo", row["todo_list"], "remove_item", {"item": item})
+            conn.execute("DELETE FROM dose_todos WHERE dose_id = ?", (dose_id,))
+        for dose_id, w in wanted.items():
+            if dose_id in rows and rows[dose_id]["todo_list"] == w["list"]:
+                continue
+            out.add("todo", w["list"], "add_item", {"item": w["summary"], "due_datetime": w["due"],
+                                                    "description": w["description"]})
+            conn.execute("INSERT OR REPLACE INTO dose_todos (dose_id, todo_list, summary, uid, added_at) "
+                         "VALUES (?, ?, ?, NULL, ?)", (dose_id, w["list"], w["summary"], iso(now)))
 
     # ================= nights of sleep =================
 

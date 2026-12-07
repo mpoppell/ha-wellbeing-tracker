@@ -18,6 +18,7 @@ class FakeHA:
         self.calls = []
         self.events = []
         self.states = [{"entity_id": "person.pops", "state": "home", "attributes": {"user_id": "u1"}}]
+        self.todo_items = {}
 
     async def call_service(self, domain, service, data):
         self.calls.append((domain, service, data))
@@ -29,6 +30,11 @@ class FakeHA:
 
     async def get_states(self):
         return self.states
+
+    todo_items: dict = {}
+
+    async def get_todo_items(self, entity_id):
+        return self.todo_items.get(entity_id, [])
 
     # helpers for assertions
     def notifications(self, service="mobile_app_s26u"):
@@ -1454,3 +1460,52 @@ def test_todo_list_must_be_a_todo_entity(env):
     with pytest.raises(ValidationError):
         engine.save_person("u1", {"todo_list": "light.kitchen"})
     assert engine.save_person("u1", {"todo_list": None})["todo_list"] is None
+
+
+def test_doses_go_on_the_todo_list_and_ticking_off_logs_them(env):
+    """Due doses go on the list; ticking one off there logs it as taken; skipping takes it off."""
+    db, ha, clock, engine, med = env
+    v = med("Vyvanse")
+    d = med("Dex")
+    schedule(engine, v["id"], times=["08:00"])
+    schedule(engine, d["id"], times=["08:00"])
+    engine.save_person("u1", {"todo_list": "todo.health"})
+    clock.set("2026-10-14T08:00")
+    ha.reset()
+    run(engine.tick())
+    adds = [d_ for (svc, d_) in todo_calls(ha) if svc == "add_item"]
+    assert {"entity_id": "todo.health", "item": "Take Vyvanse (8am)", "due_datetime": "2026-10-14 08:00:00",
+            "description": "From Wellbeing. Tick it off to log it as taken."} in adds
+    assert len(adds) == 2
+    # the list as Home Assistant has it: Stimworld ticks off Vyvanse
+    ha.todo_items["todo.health"] = [{"summary": "Take Vyvanse (8am)", "uid": "a1", "status": "needs_action"},
+                                    {"summary": "Take Dex (8am)", "uid": "b2", "status": "needs_action"},
+                                    {"summary": "Take Vyvanse (8am)", "uid": "old", "status": "completed"}]
+    ha.reset()
+    run(engine.tick())
+    assert todo_calls(ha) == []  # learned the ids, nothing else
+    ha.todo_items["todo.health"][0]["status"] = "completed"
+    run(engine.tick())
+    assert dose_rows(db, v["id"])[0]["status"] == "taken"
+    assert dose_rows(db, v["id"])[0]["resolved_by"] == "todo"
+    assert ("update_item", {"entity_id": "todo.health", "item": "a1", "status": "completed"}) in todo_calls(ha)
+    assert dose_rows(db, d["id"])[0]["status"] == "due"
+    # skipping Dex in Wellbeing takes it off the list (it wasn't done)
+    ha.reset()
+    run(engine.answer_dose("u1", dose_rows(db, d["id"])[0]["id"], "skip"))
+    run(engine.tick())
+    assert ("remove_item", {"entity_id": "todo.health", "item": "b2"}) in todo_calls(ha)
+    ha.reset()
+    run(engine.tick())
+    assert todo_calls(ha) == []
+
+
+def test_doses_can_stay_off_the_todo_list(env):
+    db, ha, clock, engine, med = env
+    v = med("Vyvanse")
+    schedule(engine, v["id"], times=["08:00"])
+    engine.save_person("u1", {"todo_list": "todo.health", "todo_doses": False})
+    clock.set("2026-10-14T08:00")
+    ha.reset()
+    run(engine.tick())
+    assert [svc for (svc, _) in todo_calls(ha) if svc == "add_item"] == []
