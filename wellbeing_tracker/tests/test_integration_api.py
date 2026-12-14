@@ -130,3 +130,15 @@ def test_the_integration_says_its_switch_decides(tmp_path):
                      json={"user_id": "u1", "entity_id": "light.nope"}).status_code == 422
     out = core.post("/api/integration/wake_source", headers=auth, json={"user_id": "u1", "entity_id": None}).json()
     assert out["wake"]["managed_by"] is None
+
+
+def test_water_shows_and_logs(tmp_path):
+    _, token, ingress, core = setup(tmp_path)
+    auth = {"Authorization": f"Bearer {token}"}
+    ingress.get("/api/me", headers=user_headers("u1"))
+    first = core.post("/api/integration/log", headers=auth, json={"user_id": "u1", "item": "water", "value": 1}).json()
+    assert first["water"]["today"] == 1 and first["water"]["goal"] == 8 and first["water"]["unit"] == "glasses"
+    after = core.post("/api/integration/log", headers=auth, json={"user_id": "u1", "item": "Water", "value": 2}).json()
+    assert after["water"]["today"] == 3
+    assert core.post("/api/integration/log", headers=auth, json={"user_id": "u1", "item": "water", "value": 0}).status_code == 422
+    assert core.post("/api/integration/log", headers=auth, json={"user_id": "u1", "item": "mood", "value": 7}).json()["water"]["today"] == 3

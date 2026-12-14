@@ -175,6 +175,17 @@ def create_app(settings: Settings, background: bool = False) -> FastAPI:
         """Log a rating such as Mood from Home Assistant (a dashboard button or a select)."""
         user = _person(str(payload.get("user_id") or ""))
         want = str(payload.get("item") or "").strip().lower()
+        water = engine.water_status(user["id"])
+        if water and want in (str(water["tracker_id"]), "water", water["name"].lower()):
+            # Water adds to today's total (value: how much, e.g. 1 glass), answering a water reminder that's waiting
+            try:
+                add = float(1 if payload.get("value") is None else payload["value"])
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=422, detail="How much water? Give a number") from None
+            if not 0 < add <= 5000:
+                raise HTTPException(status_code=422, detail="How much water? Give a number above 0")
+            await engine.log_water(user["id"], int(add) if add == int(add) else add)
+            return engine.person_overview(user)
         items = [t for t in db.list_trackers(user["id"]) if t["kind"] == "rating"]
         item = next((t for t in items if want in (str(t["id"]), (t.get("key") or "").lower(), t["name"].lower())), None)
         if not item:

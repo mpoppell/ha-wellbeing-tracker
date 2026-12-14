@@ -1423,6 +1423,47 @@ class Engine:
         )
         out.add("event", r["user_id"], r["id"], "undone", [{"name": "Check-in", "time": ck["local_time"]}], "checkin")
 
+    def water_status(self, user_id: str) -> dict | None:
+        """Today's water against the goal, for the dashboard card and Home Assistant (None without a water tracker)."""
+        with self.db.connect() as conn:
+            h = self._person_for(conn, user_id)["hydration"]
+            tracker = self._water_tracker(conn, user_id, h)
+            if not tracker:
+                return None
+            day = self.clock().astimezone(self.tz).date().isoformat()
+            return {"tracker_id": tracker["id"], "name": tracker["name"], "unit": tracker["config"].get("unit", ""),
+                    "goal": tracker["config"].get("goal"), "today": self._water_total(conn, tracker, day),
+                    "step": h["amount"] if tracker["config"]["mode"] == "amount" else 1}
+
+    async def log_water(self, user_id: str, add: float) -> None:
+        """Water logged from Home Assistant (a dashboard or another app): it answers a water reminder that's
+        waiting, the same as its +1 button, or else adds to today's total."""
+        rid = None
+        with self.db.connect() as conn:
+            r = conn.execute("SELECT id FROM reminders WHERE user_id = ? AND kind = 'hydration' AND status IN ('active', 'snoozed') "
+                             "ORDER BY id DESC LIMIT 1", (user_id,)).fetchone()
+            rid = r["id"] if r else None
+        if rid:
+            await self.answer_reminder(rid, f"WATER_{add:g}", source="homeassistant")
+            return
+        async with self.lock:
+            now = self.clock()
+            with self.db.connect() as conn:
+                tracker = self._water_tracker(conn, user_id, self._person_for(conn, user_id)["hydration"])
+                if not tracker:
+                    raise NotFound("No water tracker")
+                local = now.astimezone(self.tz)
+                day = local.date().isoformat()
+                existing = conn.execute("SELECT id FROM entries WHERE tracker_id = ? AND day = ?", (tracker["id"], day)).fetchone() \
+                    if tracker["frequency"] == "daily" else None
+                if existing:
+                    conn.execute("UPDATE entries SET value_num = value_num + ?, logged_at = ?, updated_at = ? WHERE id = ?",
+                                 (add, local.isoformat(timespec="seconds"), iso(now), existing["id"]))
+                else:
+                    conn.execute("INSERT INTO entries (user_id, tracker_id, day, logged_at, value_num, source, created_at, updated_at) "
+                                 "VALUES (?, ?, ?, ?, ?, 'homeassistant', ?, ?)",
+                                 (user_id, tracker["id"], day, local.isoformat(timespec="seconds"), add, iso(now), iso(now)))
+
     async def checkin_logged(self, user_id: str) -> None:
         """Something was saved on the Check-in screen: that answers any check-in reminder waiting."""
         async with self.lock:
@@ -2678,6 +2719,7 @@ class Engine:
             "mood_scale": {"tracker_id": mood_t["id"], "min": mood_t["config"]["min"], "max": mood_t["config"]["max"],
                            "labels": mood_t["config"].get("labels") or []} if mood_t else None,
             "wake": self.wake_status(uid),
+            "water": self.water_status(uid),
         }
 
     async def answer_from_app(self, user_id: str, rid: int, verb: str, reply: str | None,

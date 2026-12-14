@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.34.0
+
+- **Today's water for Home Assistant.** The "Reminders waiting" sensor now carries `water`: today's total, the goal and the unit (for example 3 of 8 glasses), so dashboards and other apps (such as Stimworld) can show a water meter.
+- **Log water from Home Assistant.** The **Log a rating** action (`wellbeing_tracker.log`) takes the Water tracker too: `item: Water`, `value: 1` adds a glass. If a water reminder is waiting, it answers it, the same as its **+1 glass** button.
+- Restart Home Assistant after updating, to load the new integration.
+
 ## 0.33.0
 
 - **Close a dose on the to-do list to skip it.** Taking a dose's item off the list (closing it in Stimworld, say) logs it as skipped. Ticking it off still logs it as taken.

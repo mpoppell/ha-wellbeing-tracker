@@ -313,6 +313,15 @@ data:
 ```
 
 ```yaml
+action: wellbeing_tracker.log
+data:
+  item: Water
+  value: 1               # glasses (or your water unit) to add to today
+```
+
+The **Reminders waiting** sensor's `water` attribute holds today's total, the goal and the unit.
+
+```yaml
 action: wellbeing_tracker.answer_reminder
 data:
   reminder_id: 12        # from the Reminders waiting sensor

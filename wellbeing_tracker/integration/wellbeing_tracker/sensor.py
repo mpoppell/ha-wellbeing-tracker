@@ -16,7 +16,7 @@ from .entity import medication_device, person_device
 
 # The card reads these. They change often and say little on their own, so they aren't recorded.
 CARD_ATTRIBUTES = frozenset({"inbox", "doses", "supply", "doctor", "medications", "mood", "mood_scale",
-                             "next_dose", "panel_path"})
+                             "next_dose", "panel_path", "water"})
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: WellbeingConfigEntry,
@@ -87,7 +87,7 @@ class RemindersSensor(PersonEntity):
             "person": p.get("name"),
             "panel_path": (self.coordinator.data or {}).get("panel_path"),
             **{k: p.get(k) for k in ("inbox", "doses", "next_dose", "supply", "doctor", "medications", "mood",
-                                     "mood_scale", "delivery")},
+                                     "mood_scale", "delivery", "water")},
         }
 
 
