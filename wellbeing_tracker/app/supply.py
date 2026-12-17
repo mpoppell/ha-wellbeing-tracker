@@ -23,6 +23,8 @@ SUPPLY_DEFAULTS = {
     "history": [],         # earlier supplies, newest last: [{"day", "quantity"}]
     "refill_gap": None,    # days: can't refill again sooner than this (early supply rule)
     "repeats": None,       # repeats left on the script; None = not tracked
+    "prescribed": None,    # date the script was written
+    "script_repeats": None,  # repeats the script came with (not counting the first supply)
     "expires": None,       # date the script is valid until
     "warn_low": 10,        # warn me this many days before I run out
     "warn_script": 21,     # ... before I need a new script (repeats used up, or the script ends)
@@ -138,6 +140,8 @@ def normalise_supply(data: dict) -> dict:
     s["refill_gap"] = _num(s["refill_gap"], "Days between refills", 1, 365, whole=True)
     s["repeats"] = _num(s["repeats"], "Repeats left", 0, 99, whole=True)
     s["expires"] = _day(s["expires"], "Script valid until")
+    s["prescribed"] = _day(s["prescribed"], "Prescribed date")
+    s["script_repeats"] = _num(s["script_repeats"], "Repeats on the script", 0, 99, whole=True)
     for key, label in (("warn_low", "Days before you run out"), ("warn_script", "Days before you need a new script"),
                        ("warn_expiry", "Days before the script ends")):
         s[key] = _num(s[key], label, 0, 365, whole=True)
@@ -190,6 +194,16 @@ def status(s: dict, used_since: float, per_day_guess: tuple[float | None, str | 
     if expires and (script_by is None or expires < script_by):
         script_by, reason = expires, "script ends"
 
+    # The doctor's plan: from the date the script was written, the first supply and every repeat
+    # taken on time would last until here. This is when you *should* need the doctor again.
+    plan_by = None
+    each = s["pack"] or s["supplied"]
+    if s["prescribed"] and per_day and each:
+        supplies = 1 + (s["script_repeats"] if s["script_repeats"] is not None else (s["repeats"] or 0))
+        plan_by = date.fromisoformat(s["prescribed"]) + timedelta(days=int(supplies * float(each) // per_day))
+        if expires and expires < plan_by:
+            plan_by = expires
+
     alerts = []
     if stock <= 0:
         alerts.append({"kind": "out", "level": "danger", "text": "None left"})
@@ -221,5 +235,9 @@ def status(s: dict, used_since: float, per_day_guess: tuple[float | None, str | 
         "script_by": script_by.isoformat() if script_by else None,
         "script_by_text": nice_date(script_by, today) if script_by else None,
         "script_reason": reason,
+        "prescribed": s["prescribed"],
+        "prescribed_text": nice_date(date.fromisoformat(s["prescribed"]), today) if s["prescribed"] else None,
+        "plan_by": plan_by.isoformat() if plan_by else None,
+        "plan_by_text": nice_date(plan_by, today) if plan_by else None,
         "alerts": alerts,
     }

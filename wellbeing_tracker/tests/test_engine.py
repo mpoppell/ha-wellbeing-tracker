@@ -1576,3 +1576,20 @@ def test_correcting_the_supply_date_is_not_a_new_supply(env):
     assert r["settings"]["history"] == []
     r = engine.save_supply("u1", c["id"], {"last_refill": "2026-10-10", "supplied": 28})
     assert r["settings"]["history"] == [{"day": "2026-10-03", "quantity": 30}]
+
+
+def test_prescribed_date_says_when_you_should_see_the_doctor(env):
+    """Written 1 Oct with 2 repeats of 60 at 2 a day: three supplies last 90 days, so by the
+    doctor's plan the next script is due 30 Dec, whatever your own supply says."""
+    db, ha, clock, engine, med = env
+    c = supply_env(env, pack=60, prescribed="2026-10-01", script_repeats=2, repeats=1)
+    st = engine.get_supply("u1", c["id"])["status"]
+    assert (st["plan_by"], st["plan_by_text"], st["prescribed_text"]) == ("2026-12-30", "30 Dec", "1 Oct")
+    # the script ending first wins
+    st = engine.save_supply("u1", c["id"], {"expires": "2026-12-01"})["status"]
+    assert st["plan_by"] == "2026-12-01"
+    # a refill from a new script starts a new plan
+    r = engine.refill("u1", c["id"], {"quantity": 60, "day": "2026-10-14",
+                                      "new_script": {"repeats": 5, "expires": "2027-10-01", "prescribed": "2026-10-12"}})
+    assert (r["settings"]["prescribed"], r["settings"]["script_repeats"]) == ("2026-10-12", 5)
+    assert r["status"]["plan_by"] == "2027-04-10"  # 6 supplies of 60 at 2 a day = 180 days

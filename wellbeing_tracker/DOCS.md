@@ -112,12 +112,14 @@ Tap a medication's name on Check-in, then **Set up**:
 - **How many a day?** Starts from your reminder times and amounts. Change it to match your script.
 - **How many in a refill?**
 - **Supply date** and **How many supplied**: when the pharmacy gave you this supply, and how many. **Refill** fills these in for you.
-- **Your script**: repeats left, when the script ends, and **Refill again after** (for medicines that can't be refilled too soon).
+- **Your script**: **Prescribed date** (when the doctor wrote it) and **Repeats on it**, repeats left, when the script ends, and **Refill again after** (for medicines that can't be refilled too soon).
 - **Warn me** X days before you run out, and X days before you need a new script.
 
 The medication's sheet shows "About 28 days left", when it runs out, repeats left and **New script needed by**, with a small **Refill** button. A new script is needed when your supply plus the repeats left would run out, or when the script ends, whichever comes first.
 
 **By your script.** From the supply date, the amount supplied and how many a day, the sheet also shows when you'd run out if every dose was taken, the way your doctor or pharmacist would work it out: "By your script, runs out 31 Dec. 30 supplied 1 Dec. 2 capsules not logged so far." Your own count can run later than that date when doses were missed (or not logged). Doses on the supply date count towards it; today's don't until tomorrow. Each refill starts a new supply and keeps the last one, so **Medical → History** shows every supply with how many weren't logged during it. Changing the supply date to an earlier one corrects it; a later one is a new supply.
+
+**When you should see your doctor.** With a prescribed date, the sheet also says "See your doctor by 18 Feb if every supply is collected on time": the prescribed date plus the first supply and every repeat at how many a day (or the day the script ends, if that's sooner). That's the doctor's plan. **New script needed by** is still worked out from what you actually have left, so the two side by side show whether you're ahead or behind. **Refill** from a new script asks for its prescribed date and repeats.
 
 **Add to a to-do list** (in Settings → Supply and scripts): choose a Home Assistant to-do list, and "Refill …" and "See your doctor for a new … script" go on it when their warnings start, each with its due date. They tick themselves off when you log the refill or the new script. Apps that show that list (Stimworld, for one) show them too.
 

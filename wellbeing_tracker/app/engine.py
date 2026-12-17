@@ -2080,6 +2080,9 @@ class Engine:
             if isinstance(script, dict):
                 new["repeats"] = script.get("repeats")
                 new["expires"] = script.get("expires") or s["expires"]
+                # a new script: written on the day given (or the supply date), with these repeats
+                new["prescribed"] = script.get("prescribed") or day
+                new["script_repeats"] = script.get("repeats")
             elif data.get("used_repeat") and s["repeats"] is not None:
                 if s["repeats"] <= 0:
                     raise ValidationError("There are no repeats left. Add the new script instead")

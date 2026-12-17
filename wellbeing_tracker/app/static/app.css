@@ -1736,3 +1736,4 @@ h2.card-title { margin: 0; font-size: 1.05rem; }
   .body-part.selected ellipse, .body-part.selected rect { fill: Highlight; }
   .pin circle { fill: CanvasText; } .pin text { fill: Canvas; }
 }
+.plan-line { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }

@@ -1577,7 +1577,7 @@ async function openMedSheet(t) {
         el("span", { class: st.alerts.length ? st.alerts[0].level : "", style: `width:${Math.min(100, Math.round((st.stock / full) * 100))}%` })),
       el("p", { class: "row-sub supply-line" }, days != null ? supplyLine(st) : "Add how many you take a day to see when it runs out."),
       lines.length ? el("ul", { class: "supply-lines" }, lines) : null,
-      scriptView(st.script, t),
+      scriptView(st, t),
       el("div", { class: "supply-actions" },
         el("button", { type: "button", class: "secondary small", onclick: () => openRefillSheet(t, sup) }, svgIcon(ICONS.plus), "Refill"),
         el("button", { type: "button", class: "link", onclick: () => openSupplyEditor(t, sup) }, "Edit")),
@@ -1597,15 +1597,21 @@ async function openMedSheet(t) {
 }
 
 // The doctor's view of this supply: when it runs out if every dose is taken, and what wasn't logged.
-function scriptView(sc, t) {
-  if (!sc) return null;
+function scriptView(st, t) {
+  const sc = st.script;
+  if (!sc && !st.plan_by) return null;
   const word = t.config.counted_as || "dose";
   return el("div", { class: "by-script" },
-    el("div", {}, el("strong", {}, `By your script, runs out ${sc.runs_out_text}`)),
-    el("div", { class: "row-sub" }, `${plainNum(sc.quantity)} supplied ${sc.day_text}. `, missedText(sc, word)));
+    sc ? [el("div", {}, el("strong", {}, `${ranOut(sc) ? "By your script, ran out" : "By your script, runs out"} ${sc.runs_out_text}`)),
+      el("div", { class: "row-sub" }, `${plainNum(sc.quantity)} supplied ${sc.day_text}. `, missedText(sc, word))] : null,
+    st.plan_by ? el("div", { class: sc ? "plan-line" : "" }, el("strong", {}, `See your doctor by ${st.plan_by_text}`),
+      el("span", { class: "row-sub" }, ` if every supply is collected on time. Prescribed ${st.prescribed_text}.`)) : null);
 }
 
+const ranOut = (sc) => sc.current && sc.runs_out < isoDay(new Date());
+
 function missedText(sc, word) {
+  if (ranOut(sc) && sc.extra) return "You've logged more since, so there's probably a newer supply. Add its supply date.";
   if (sc.missed) return `${plainNum(sc.missed)} ${plural(word, sc.missed)} not logged so far.`;
   if (sc.extra) return `${plainNum(sc.extra)} more logged than the script allows so far.`;
   return sc.expected ? "Every dose logged so far." : "";
@@ -1623,8 +1629,10 @@ function openRefillSheet(t, sup) {
   const newScript = switchField("From a new script", tracked && s.repeats === 0, "Starts the count of repeats again.");
   const repeats = el("input", { type: "number", min: "0", max: "99", step: "1", inputmode: "numeric", style: "width:5em" });
   const expires = el("input", { type: "date" });
+  const prescribed = el("input", { type: "date", value: isoDay(new Date()), max: isoDay(new Date()) });
   const scriptPanel = el("div", { class: "subpanel" },
-    el("div", { class: "field-pair" }, field("Repeats left", repeats), field("Script ends", expires)));
+    el("div", { class: "field-pair" }, field("Prescribed date", prescribed), field("Repeats on it", repeats)),
+    field("Script ends", expires));
   const drawScript = () => {
     scriptPanel.hidden = !newScript.input.checked;
     repeat.node.hidden = !tracked || newScript.input.checked;
@@ -1644,7 +1652,7 @@ function openRefillSheet(t, sup) {
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const body = { quantity: Number(qty.value), day: day.value || null, used_repeat: repeat.input.checked && !newScript.input.checked };
-    if (newScript.input.checked) body.new_script = { repeats: repeats.value === "" ? null : Number(repeats.value), expires: expires.value || null };
+    if (newScript.input.checked) body.new_script = { repeats: repeats.value === "" ? null : Number(repeats.value), expires: expires.value || null, prescribed: prescribed.value || null };
     try {
       const r = await api("POST", `api/trackers/${t.id}/supply/refill`, body);
       sheet.close();
@@ -1677,6 +1685,8 @@ function openSupplyEditor(t, sup) {
   const gap = num(s.refill_gap, { step: "1", placeholder: "None" });
   const repeats = num(s.repeats, { step: "1", placeholder: "Not tracked" });
   const expires = el("input", { type: "date", value: s.expires || "" });
+  const prescribed = el("input", { type: "date", value: s.prescribed || "", max: isoDay(new Date()) });
+  const scriptRepeats = num(s.script_repeats, { step: "1", placeholder: "None" });
   const warn = (key, label) => {
     const input = num(s[key], { step: "1", style: "width:4.5em", "aria-label": `Days before ${label}` });
     return { key, input, node: el("label", { class: "warn-row" }, input, el("span", {}, `days before ${label}`)) };
@@ -1690,9 +1700,11 @@ function openSupplyEditor(t, sup) {
     field("How many in a refill?", unit(pack, word)),
     el("div", { class: "field-pair" }, field("Supply date", lastRefill), field("How many supplied", unit(supplied, word))),
     el("p", { class: "hint", style: "margin:-4px 0 14px" }, "When the pharmacy gave you this supply. From it, Wellbeing works out when you'd run out if every dose was taken, as your doctor would, and how many weren't logged."),
-    el("details", { class: "more", open: !!(s.repeats != null || s.expires || s.refill_gap) },
+    el("details", { class: "more", open: !!(s.repeats != null || s.expires || s.refill_gap || s.prescribed) },
       el("summary", {}, "Your script"),
       el("p", { class: "hint", style: "margin:0 0 10px" }, "Add these to know when to see your doctor."),
+      el("div", { class: "field-pair" }, field("Prescribed date", prescribed), field("Repeats on it", scriptRepeats)),
+      el("p", { class: "hint", style: "margin:-6px 0 12px" }, "When the doctor wrote it, and how many repeats it came with. From these, Wellbeing works out when you should see your doctor if every supply was collected on time."),
       el("div", { class: "field-pair" }, field("Repeats left", repeats), field("Script ends", expires)),
       field("Refill again after", unit(gap, "days")),
       el("p", { class: "hint" }, "Some medicines can't be refilled too soon, for example not within 20 days. Leave it blank if yours can.")),
@@ -1714,6 +1726,7 @@ function openSupplyEditor(t, sup) {
       per_day: guess != null && Number(perDay.value) === guess && s.per_day == null ? null : val(perDay),
       pack: val(pack), repeats: val(repeats), expires: expires.value || null,
       last_refill: lastRefill.value || null, supplied: val(supplied), refill_gap: val(gap),
+      prescribed: prescribed.value || null, script_repeats: val(scriptRepeats),
     };
     for (const w of warns) data[w.key] = val(w.input);
     if (!st || Number(count.value) !== Number(st.stock)) data.count = val(count);
@@ -5046,8 +5059,9 @@ function scriptRows() {
     const word = t.config.counted_as || "dose";
     let sub;
     if (!st) sub = "Supply not tracked. Tap to set it up.";
-    else if (st.script) sub = `By your script, runs out ${st.script.runs_out_text}. ${missedText(st.script, word)}`;
+    else if (st.script) sub = `By your script, ${ranOut(st.script) ? "ran" : "runs"} out ${st.script.runs_out_text}. ${missedText(st.script, word)}`;
     else sub = st.runs_out_text ? `${supplyLine(st)}. Add a supply date to compare with your script.` : supplyLine(st);
+    if (st && st.plan_by_text) sub += ` Doctor by ${st.plan_by_text}, as prescribed.`;
     const by = st && st.script_by_text ? el("span", { class: `row-aside${st.alerts.some((a) => a.kind === "script") ? " overdue" : ""}` }, `Script by ${st.script_by_text}`) : null;
     return el("div", { class: "row mrow" },
       el("button", { type: "button", class: "med-row-main", onclick: () => openMedSheet(t) },

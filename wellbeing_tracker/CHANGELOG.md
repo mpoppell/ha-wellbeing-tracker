@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.36.0
+
+**Prescribed date: when you should see your doctor.**
+
+- A medication's script now has a **Prescribed date** and **Repeats on it**. From them, the medication says "See your doctor by 18 Feb if every supply is collected on time", the doctor's plan, next to **New script needed by**, which follows what you actually have left. Medical → Scripts shows both.
+- **Refill** from a new script asks for its prescribed date (today to start with) and its repeats.
+- When a supply's date has passed its "by your script" run-out and you've logged more since, it now says there's probably a newer supply to add, instead of "more logged than the script allows".
+
 ## 0.35.0
 
 **Medical, and your supply as your doctor sees it.**
