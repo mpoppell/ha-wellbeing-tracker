@@ -302,7 +302,7 @@ const trackerById = (id) => state.trackers.find((t) => t.id === id);
 
 /* ================= routing ================= */
 
-const views = { checkin: renderCheckin, history: renderHistory, settings: renderSettings };
+const views = { checkin: renderCheckin, history: renderHistory, medical: (v) => renderMedical(v), settings: renderSettings };
 
 function currentTab() {
   const m = /^#\/(\w+)/.exec(location.hash);
@@ -326,6 +326,7 @@ async function route() {
   });
   updateSaveBar();
   const view = document.getElementById("view");
+  view.classList.toggle("wide", tab === "medical");
   try {
     await views[tab](view);
   } catch (err) {
@@ -1576,6 +1577,7 @@ async function openMedSheet(t) {
         el("span", { class: st.alerts.length ? st.alerts[0].level : "", style: `width:${Math.min(100, Math.round((st.stock / full) * 100))}%` })),
       el("p", { class: "row-sub supply-line" }, days != null ? supplyLine(st) : "Add how many you take a day to see when it runs out."),
       lines.length ? el("ul", { class: "supply-lines" }, lines) : null,
+      scriptView(st.script, t),
       el("div", { class: "supply-actions" },
         el("button", { type: "button", class: "secondary small", onclick: () => openRefillSheet(t, sup) }, svgIcon(ICONS.plus), "Refill"),
         el("button", { type: "button", class: "link", onclick: () => openSupplyEditor(t, sup) }, "Edit")),
@@ -1584,7 +1586,7 @@ async function openMedSheet(t) {
         el("dl", { class: "facts" },
           perDay ? [el("dt", {}, "Take"), el("dd", {}, perDay)] : null,
           s.pack ? [el("dt", {}, "Each refill"), el("dd", {}, `${plainNum(s.pack)} ${plural(t.config.counted_as || "dose", s.pack)}`)] : null,
-          s.last_refill ? [el("dt", {}, "Last refill"), el("dd", {}, shortDate(s.last_refill))] : null,
+          s.last_refill ? [el("dt", {}, "Supply date"), el("dd", {}, shortDate(s.last_refill))] : null,
           s.refill_gap ? [el("dt", {}, "Refill again after"), el("dd", {}, `${s.refill_gap} days`)] : null,
           st.repeats != null ? [el("dt", {}, "Repeats left"), el("dd", {}, String(st.repeats))] : null,
           st.expires_text ? [el("dt", {}, "Script ends"), el("dd", {}, st.expires_text)] : null)),
@@ -1592,6 +1594,21 @@ async function openMedSheet(t) {
   }
   sheet.replaceChildren(el("div", { class: "sheet-body med-sheet" }, head, body));
   if (!sheet.open) sheet.showModal();
+}
+
+// The doctor's view of this supply: when it runs out if every dose is taken, and what wasn't logged.
+function scriptView(sc, t) {
+  if (!sc) return null;
+  const word = t.config.counted_as || "dose";
+  return el("div", { class: "by-script" },
+    el("div", {}, el("strong", {}, `By your script, runs out ${sc.runs_out_text}`)),
+    el("div", { class: "row-sub" }, `${plainNum(sc.quantity)} supplied ${sc.day_text}. `, missedText(sc, word)));
+}
+
+function missedText(sc, word) {
+  if (sc.missed) return `${plainNum(sc.missed)} ${plural(word, sc.missed)} not logged so far.`;
+  if (sc.extra) return `${plainNum(sc.extra)} more logged than the script allows so far.`;
+  return sc.expected ? "Every dose logged so far." : "";
 }
 
 function openRefillSheet(t, sup) {
@@ -1621,7 +1638,7 @@ function openRefillSheet(t, sup) {
   const err = el("p", { class: "form-error", role: "alert", hidden: true });
   const form = el("form", { method: "dialog", class: "even-pairs" },
     el("h2", {}, `Refill ${t.name}`), err,
-    el("div", { class: "field-pair" }, field("How many", qty), field("Collected", day)),
+    el("div", { class: "field-pair" }, field("How many", qty), field("Supply date", day)),
     repeat.node, newScript.node, scriptPanel,
     el("div", { class: "actions" }, go, el("button", { type: "button", class: "link", onclick: () => openMedSheet(t) }, "Cancel")));
   form.addEventListener("submit", async (ev) => {
@@ -1656,6 +1673,7 @@ function openSupplyEditor(t, sup) {
   const perDay = num(s.per_day ?? guess ?? "");
   const pack = num(s.pack);
   const lastRefill = el("input", { type: "date", value: s.last_refill || "", max: isoDay(new Date()) });
+  const supplied = num(s.supplied ?? "", { placeholder: s.pack ? String(s.pack) : "" });
   const gap = num(s.refill_gap, { step: "1", placeholder: "None" });
   const repeats = num(s.repeats, { step: "1", placeholder: "Not tracked" });
   const expires = el("input", { type: "date", value: s.expires || "" });
@@ -1670,11 +1688,13 @@ function openSupplyEditor(t, sup) {
     field("How many a day?", unit(perDay, `${word} a day`),
       s.per_day == null && guess ? `From your ${sup.guess.source === "reminders" ? "reminders" : "recent doses"}. Change it to match your script.` : "As your script says."),
     field("How many in a refill?", unit(pack, word)),
+    el("div", { class: "field-pair" }, field("Supply date", lastRefill), field("How many supplied", unit(supplied, word))),
+    el("p", { class: "hint", style: "margin:-4px 0 14px" }, "When the pharmacy gave you this supply. From it, Wellbeing works out when you'd run out if every dose was taken, as your doctor would, and how many weren't logged."),
     el("details", { class: "more", open: !!(s.repeats != null || s.expires || s.refill_gap) },
       el("summary", {}, "Your script"),
       el("p", { class: "hint", style: "margin:0 0 10px" }, "Add these to know when to see your doctor."),
       el("div", { class: "field-pair" }, field("Repeats left", repeats), field("Script ends", expires)),
-      el("div", { class: "field-pair" }, field("Last refill", lastRefill), field("Refill again after", unit(gap, "days"))),
+      field("Refill again after", unit(gap, "days")),
       el("p", { class: "hint" }, "Some medicines can't be refilled too soon, for example not within 20 days. Leave it blank if yours can.")),
     el("div", { class: "field" }, el("span", {}, "Warn me"), warns.map((w) => w.node)));
   const drawEnabled = () => body.classList.toggle("dimmed", !enabled.input.checked);
@@ -1693,7 +1713,7 @@ function openSupplyEditor(t, sup) {
       enabled: enabled.input.checked,
       per_day: guess != null && Number(perDay.value) === guess && s.per_day == null ? null : val(perDay),
       pack: val(pack), repeats: val(repeats), expires: expires.value || null,
-      last_refill: lastRefill.value || null, refill_gap: val(gap),
+      last_refill: lastRefill.value || null, supplied: val(supplied), refill_gap: val(gap),
     };
     for (const w of warns) data[w.key] = val(w.input);
     if (!st || Number(count.value) !== Number(st.stock)) data.count = val(count);
@@ -4710,3 +4730,664 @@ class TimeField extends HTMLElement {
 customElements.define("time-field", TimeField);
 
 start();
+
+/* ================= medical ================= */
+/* Your health on one screen: a body map on one side and a list on the other. Tap a part of the body
+   to see only what's there. Now = what needs attention; Records = things to keep (glasses, allergies,
+   vaccinations); History = everything, newest first. Only you can see it. */
+
+const MED = { tab: "now", group: null, side: "front", query: "", kinds: new Set() };
+
+const MED_KINDS = {
+  issue: { short: "Health issue", label: "Health issue", plural: "Health issues", hint: "A condition, injury or symptom", title: "Name", placeholder: "Migraines, sprained ankle, ADHD" },
+  ask: { short: "Question", label: "Something to bring up", plural: "To bring up", hint: "A question or worry for your doctor or another professional", title: "What to bring up", placeholder: "Ask about my afternoon crash" },
+  visit: { short: "Appointment", label: "Appointment", plural: "Appointments", hint: "A visit, coming up or past", title: "What for", placeholder: "Check-up, new script" },
+  vaccination: { short: "Vaccination", label: "Vaccination", plural: "Vaccinations", hint: "A vaccine you've had", title: "Vaccine", placeholder: "Flu, tetanus, COVID-19" },
+  allergy: { short: "Allergy", label: "Allergy", plural: "Allergies", hint: "Something you react to", title: "Allergic to", placeholder: "Penicillin, peanuts" },
+  procedure: { short: "Procedure", label: "Procedure", plural: "Procedures", hint: "An operation, scan or treatment", title: "What was done", placeholder: "Knee arthroscopy, MRI" },
+  test: { short: "Test", label: "Test result", plural: "Test results", hint: "A blood test, scan result or other test", title: "Test", placeholder: "Iron, vitamin D" },
+  record: { short: "Record", label: "Record", plural: "Records", hint: "Anything to keep: a glasses prescription, your blood type", title: "Name", placeholder: "Blood type, Medicare number" },
+};
+const MED_STATUS = {
+  issue: [["active", "Active"], ["managed", "Under control"], ["resolved", "Resolved"]],
+  allergy: [["active", "Current"], ["resolved", "Outgrown"]],
+  ask: [["open", "To bring up"], ["done", "Done"]],
+};
+const MED_WHO = ["GP", "Psychiatrist", "Psychologist", "Specialist", "Dentist", "Optometrist", "Physio", "Pharmacist"];
+const SEVERITY = ["Mild", "Moderate", "Severe"];
+
+// The figure: each shape is a group of parts of the body. x is for your right side as seen from the
+// front (on the viewer's left); the left side is mirrored. "view" says which side shows it.
+const BODY = [
+  { g: "head", label: "Head and face", parts: ["head", "face", "eye-r", "eye-l", "ear-r", "ear-l", "nose", "mouth"], shape: ["ellipse", 100, 38, 24, 29] },
+  { g: "neck", label: "Neck and throat", parts: ["neck", "throat"], shape: ["rect", 89, 66, 22, 18, 6] },
+  { g: "chest", label: "Chest", parts: ["chest", "heart", "chest-side-r", "chest-side-l"], view: "front", shape: ["rect", 70, 86, 60, 56, 16] },
+  { g: "upper-back", label: "Upper back", parts: ["upper-back"], view: "back", shape: ["rect", 70, 86, 60, 56, 16] },
+  { g: "abdomen", label: "Tummy", parts: ["abdomen"], view: "front", shape: ["rect", 73, 144, 54, 42, 12] },
+  { g: "lower-back", label: "Lower back", parts: ["lower-back"], view: "back", shape: ["rect", 73, 144, 54, 42, 12] },
+  { g: "pelvis", label: "Pelvis and groin", parts: ["pelvis"], view: "front", shape: ["rect", 86, 188, 28, 30, 8] },
+  { g: "buttocks", label: "Buttocks", parts: ["buttock-r", "buttock-l"], view: "back", shape: ["rect", 86, 188, 28, 30, 8] },
+  ...["r", "l"].flatMap((s) => {
+    const side = s === "r" ? "right" : "left";
+    return [
+      { g: `shoulder-${s}`, label: `Your ${side} shoulder`, parts: [`shoulder-${s}`], side: s, shape: ["ellipse", 60, 96, 15, 13] },
+      { g: `upper-arm-${s}`, label: `Your ${side} upper arm`, parts: [`upper-arm-${s}`], side: s, shape: ["rect", 42, 108, 19, 48, 9] },
+      { g: `elbow-${s}`, label: `Your ${side} elbow`, parts: [`elbow-${s}`], side: s, shape: ["ellipse", 50, 164, 11, 9] },
+      { g: `forearm-${s}`, label: `Your ${side} forearm and wrist`, parts: [`forearm-${s}`], side: s, shape: ["rect", 37, 174, 18, 50, 9] },
+      { g: `hand-${s}`, label: `Your ${side} hand`, parts: [`hand-${s}`], side: s, shape: ["ellipse", 44, 238, 11, 14] },
+      { g: `hip-${s}`, label: `Your ${side} hip`, parts: [`hip-${s}`], side: s, shape: ["rect", 70, 188, 15, 30, 7] },
+      { g: `thigh-${s}`, label: `Your ${side} thigh`, parts: [`thigh-${s}`], side: s, shape: ["rect", 71, 221, 27, 70, 13] },
+      { g: `knee-${s}`, label: `Your ${side} knee`, parts: [`knee-${s}`], side: s, shape: ["ellipse", 84, 301, 13, 11] },
+      { g: `lower-leg-${s}`, label: `Your ${side} lower leg and ankle`, parts: [`lower-leg-${s}`], side: s, shape: ["rect", 74, 314, 21, 74, 10] },
+      { g: `foot-${s}`, label: `Your ${side} foot`, parts: [`foot-${s}`], side: s, shape: ["ellipse", 83, 401, 15, 10] },
+    ];
+  }),
+];
+// Not one place on the body: shown as buttons beside the figure.
+const BODY_EXTRA = [
+  { g: "mind", label: "Mind and mood", parts: ["mind"] },
+  { g: "skin", label: "Skin", parts: ["skin"] },
+  { g: "whole-body", label: "Whole body", parts: ["whole-body"] },
+];
+const PART_LABELS = {
+  head: "Head", face: "Face", "eye-r": "Your right eye", "eye-l": "Your left eye", "ear-r": "Your right ear", "ear-l": "Your left ear",
+  nose: "Nose", mouth: "Mouth and teeth", neck: "Neck", throat: "Throat", chest: "Chest", heart: "Heart",
+  "chest-side-r": "Your right side (ribs)", "chest-side-l": "Your left side (ribs)", "upper-back": "Upper back", abdomen: "Tummy",
+  "lower-back": "Lower back", pelvis: "Pelvis and groin", "buttock-r": "Your right buttock", "buttock-l": "Your left buttock",
+  mind: "Mind and mood", skin: "Skin", "whole-body": "Whole body",
+};
+for (const b of BODY) if (b.side) PART_LABELS[b.parts[0]] = b.label;
+const groupOf = (part) => [...BODY, ...BODY_EXTRA].find((b) => b.parts.includes(part));
+const partLabel = (part) => PART_LABELS[part] || part;
+
+let medData = { items: [], supply: [] };
+const todayIso = () => isoDay(new Date());
+
+async function loadMedical() {
+  const [items, supply] = await Promise.all([api("GET", "api/medical"), api("GET", "api/supply").catch(() => [])]);
+  medData = { items, supply };
+}
+
+async function renderMedical(view) {
+  await loadMedical();
+  drawMedical(view);
+}
+
+// What shows a pin on the figure: things that are going on now.
+const isCurrent = (i) => (i.kind === "issue" && i.status !== "resolved") || (i.kind === "allergy" && i.status === "active") || (i.kind === "ask" && i.status === "open");
+
+function inGroup(i) {
+  if (!MED.group) return true;
+  const g = [...BODY, ...BODY_EXTRA].find((b) => b.g === MED.group);
+  return !!(g && i.region && g.parts.includes(i.region));
+}
+
+function drawMedical(view) {
+  const add = el("button", { type: "button", class: "primary small", onclick: () => openMedicalAdd() }, svgIcon(ICONS.plus), "Add");
+  const head = el("header", { class: "head med-head" },
+    el("div", {}, el("h1", {}, "Medical"), el("p", {}, "Your health, your scripts and what to ask your doctor. Only you can see this.")),
+    add);
+  view.replaceChildren(head, el("div", { class: "med-layout" }, bodyMap(view), medList(view)));
+}
+
+/* ---------- the body map ---------- */
+
+function bodyMap(view) {
+  const ns = "http://www.w3.org/2000/svg";
+  const mk = (tag, attrs) => { const n = document.createElementNS(ns, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); return n; };
+  const back = MED.side === "back";
+  const current = medData.items.filter(isCurrent);
+  const countFor = (b) => current.filter((i) => i.region && b.parts.includes(i.region));
+  const pick = (g) => { MED.group = MED.group === g ? null : g; drawMedical(view); };
+
+  const svg = mk("svg", { viewBox: "0 0 200 420", class: "body-svg", role: "group", "aria-label": `Body map, ${back ? "back" : "front"}. Choose a part to see only what's there.` });
+  const pins = [];
+  for (const b of BODY) {
+    if (b.view && b.view !== MED.side) continue;
+    let [type, x, y, a, c, r] = b.shape;
+    // the left side is mirrored; from the back, your right is on the viewer's right
+    const mirror = (b.side === "l") !== back;
+    const items = countFor(b);
+    const selected = MED.group === b.g;
+    const node = mk("g", { class: `body-part${items.length ? " has" : ""}${selected ? " selected" : ""}`, role: "button", tabindex: "0",
+      "aria-pressed": selected ? "true" : "false",
+      "aria-label": `${b.label}${items.length ? `, ${items.length} ${items.length === 1 ? "item" : "items"}` : ""}` });
+    let cx, cy;
+    if (type === "ellipse") {
+      if (mirror) x = 200 - x;
+      node.append(mk("ellipse", { cx: x, cy: y, rx: a, ry: c }));
+      cx = x; cy = y;
+    } else {
+      if (mirror) x = 200 - x - a;
+      node.append(mk("rect", { x, y, width: a, height: c, rx: r }));
+      cx = x + a / 2; cy = y + c / 2;
+    }
+    node.addEventListener("click", () => pick(b.g));
+    node.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); pick(b.g); } });
+    const title = mk("title", {}); title.textContent = b.label; node.prepend(title);
+    svg.append(node);
+    if (items.length) pins.push({ cx, cy, items });
+  }
+  // pins: a round head on a short needle, with how many things are there
+  for (const p of pins) {
+    const asks = p.items.every((i) => i.kind === "ask");
+    const g = mk("g", { class: `pin${asks ? " ask" : ""}`, "aria-hidden": "true" });
+    g.append(mk("line", { x1: p.cx, y1: p.cy, x2: p.cx + 9, y2: p.cy - 11 }));
+    g.append(mk("circle", { cx: p.cx + 11, cy: p.cy - 14, r: 8 }));
+    const t = mk("text", { x: p.cx + 11, y: p.cy - 10.5, "text-anchor": "middle" });
+    t.textContent = String(p.items.length);
+    g.append(t);
+    svg.append(g);
+  }
+
+  const sideBtn = (key, label) => el("button", { type: "button", "aria-pressed": MED.side === key ? "true" : "false",
+    onclick: () => { MED.side = key; drawMedical(view); } }, label);
+  const extras = el("div", { class: "body-extra" }, BODY_EXTRA.map((b) => {
+    const n = countFor(b).length;
+    return el("button", { type: "button", class: "chip", "aria-pressed": MED.group === b.g ? "true" : "false", onclick: () => pick(b.g) },
+      b.label, n ? el("span", { class: "chip-count" }, String(n)) : null);
+  }));
+  const sides = el("div", { class: "body-sides", "aria-hidden": "true" },
+    el("span", {}, back ? "Your left" : "Your right"), el("span", {}, back ? "Your right" : "Your left"));
+  // the same choice as a list, for anyone who'd rather not tap a picture
+  const choose = el("select", { class: "body-select", "aria-label": "Show part of the body" },
+    el("option", { value: "" }, "Everywhere"),
+    [...BODY_EXTRA, ...BODY.filter((b) => !b.view || b.view === "front"), ...BODY.filter((b) => b.view === "back")]
+      .map((b) => el("option", { value: b.g, selected: MED.group === b.g }, b.label)));
+  choose.addEventListener("change", () => { MED.group = choose.value || null; drawMedical(view); });
+
+  return el("section", { class: "panel body-panel", "aria-label": "Body map" },
+    el("div", { class: "seg body-toggle" }, sideBtn("front", "Front"), sideBtn("back", "Back")),
+    el("div", { class: "body-figure" }, svg, sides),
+    extras,
+    choose);
+}
+
+/* ---------- the list ---------- */
+
+function medList(view) {
+  const tabs = [["now", "Now"], ["records", "Records"], ["history", "History"]];
+  const seg = el("div", { class: "seg med-tabs", role: "group", "aria-label": "Show" }, tabs.map(([k, label]) =>
+    el("button", { type: "button", "aria-pressed": MED.tab === k ? "true" : "false",
+      onclick: () => { MED.tab = k; drawMedical(view); } }, label)));
+  const group = MED.group && [...BODY, ...BODY_EXTRA].find((b) => b.g === MED.group);
+  const filter = group ? el("div", { class: "med-filter" },
+    el("span", {}, "Showing ", el("strong", {}, group.label)),
+    el("button", { type: "button", class: "link", onclick: () => { MED.group = null; drawMedical(view); } }, "Show everything"),
+    el("button", { type: "button", class: "secondary small", onclick: () => openMedicalAdd(group.parts[0]) }, svgIcon(ICONS.plus), `Add for ${group.label.replace(/^Your /, "your ")}`)) : null;
+  const body = MED.tab === "now" ? nowList(view) : MED.tab === "records" ? recordsList(view) : historyList(view);
+  return el("section", { class: "med-list", "aria-label": "Your medical list" }, seg, filter, body);
+}
+
+const medSection = (title, items, opts = {}) => (items.length || opts.empty) ? el("section", { class: "group med-group" },
+  el("div", { class: "med-group-head" }, el("h2", {}, title), opts.action || null),
+  items.length ? el("div", { class: "panel" }, items) : el("p", { class: "hint" }, opts.empty)) : null;
+
+function medRow(i, opts = {}) {
+  const sub = opts.sub !== undefined ? opts.sub : itemSummary(i);
+  const main = el("button", { type: "button", class: "med-row-main", onclick: () => openMedicalItem(i) },
+    el("span", { class: "row-name" }, i.title),
+    sub ? el("span", { class: "row-sub" }, sub) : null);
+  return el("div", { class: "row mrow" },
+    opts.lead || null,
+    opts.below ? el("div", { class: "med-row-body" }, main, opts.below) : main,
+    opts.aside || null);
+}
+
+function itemSummary(i) {
+  const bits = [];
+  if (i.region) bits.push(partLabel(i.region));
+  const d = i.details || {};
+  if (i.kind === "issue") {
+    if (i.status === "managed") bits.push("Under control");
+    if (i.status === "resolved") bits.push(i.end_day ? `Resolved ${shortDate(i.end_day)}` : "Resolved");
+    else if (i.start_day) bits.push(`Since ${shortDate(i.start_day)}`);
+    const meds = (d.meds || []).map((id) => trackerById(id)).filter(Boolean).map((t) => t.name);
+    if (meds.length) bits.push(joinNames(meds));
+  } else if (i.kind === "ask") {
+    if (i.who) bits.push(`For ${i.who}`);
+    const about = d.about && medData.items.find((x) => x.id === d.about);
+    if (about) bits.push(`About ${about.title}`);
+    if (i.status === "done" && d.answer) bits.push(d.answer);
+  } else if (i.kind === "visit") {
+    if (i.start_day) bits.push(`${shortDate(i.start_day)}${d.time ? `, ${niceTime(d.time)}` : ""}`);
+    if (i.who) bits.push(i.who);
+    if (d.outcome) bits.push(d.outcome);
+  } else if (i.kind === "vaccination") {
+    if (d.dose_no) bits.push(d.dose_no);
+    if (i.start_day) bits.push(`Given ${shortDate(i.start_day)}`);
+    if (i.due_day) bits.push(`Next due ${shortDate(i.due_day)}`);
+  } else if (i.kind === "allergy") {
+    if (d.reaction) bits.push(d.reaction);
+    if (d.severity) bits.push(d.severity);
+  } else if (i.kind === "test") {
+    if (d.result) bits.push(d.result + (d.range ? ` (normal ${d.range})` : ""));
+    if (i.start_day) bits.push(shortDate(i.start_day));
+  } else {
+    if (i.start_day) bits.push(shortDate(i.start_day));
+    if (i.who) bits.push(i.who);
+    if (i.kind === "record" && i.due_day) bits.push(`Until ${shortDate(i.due_day)}`);
+  }
+  return bits.join(" · ");
+}
+
+function nowList(view) {
+  const today = todayIso();
+  const items = medData.items.filter(inGroup);
+  const asks = items.filter((i) => i.kind === "ask" && i.status === "open");
+  const visits = items.filter((i) => i.kind === "visit" && i.start_day && i.start_day >= today).sort((a, b) => a.start_day.localeCompare(b.start_day));
+  const issues = items.filter((i) => i.kind === "issue" && i.status !== "resolved")
+    .sort((a, b) => (a.status === b.status ? a.title.localeCompare(b.title) : a.status === "active" ? -1 : 1));
+  const soon = addDays(today, 90);
+  const due = items.filter((i) => (i.kind === "vaccination" || i.kind === "record") && i.due_day && i.due_day <= soon)
+    .sort((a, b) => a.due_day.localeCompare(b.due_day));
+
+  const whoOf = (i) => (i.who || "").trim();
+  const sameWho = (a, b) => whoOf(a).toLowerCase() === whoOf(b).toLowerCase();
+  const doneBtn = (i) => el("button", { type: "button", class: "iconbtn med-check", "aria-label": `Done: ${i.title}`, title: "Done",
+    onclick: () => setAskDone(i, view) }, svgIcon(ICONS.check));
+
+  // scripts: from medications with a supply
+  const scripts = MED.group ? [] : scriptRows();
+  const scriptAsks = MED.group ? [] : medData.supply.filter((s) => s.status && s.status.alerts.some((a) => a.kind === "script"))
+    .map((s) => ({ name: (trackerById(s.tracker_id) || {}).name, s }));
+
+  const visitRows = visits.map((v) => {
+    const n = asks.filter((a) => sameWho(a, v) && whoOf(v)).length;
+    return medRow(v, { aside: n ? el("span", { class: "row-aside" }, `${n} to bring up`) : null });
+  });
+  // what to bring up, grouped by who it's for
+  const byWho = new Map();
+  for (const a of asks) {
+    const key = whoOf(a) || "";
+    if (!byWho.has(key)) byWho.set(key, []);
+    byWho.get(key).push(a);
+  }
+  const askRows = [];
+  for (const [who, list] of [...byWho].sort(([a], [b]) => (a === "" ? 1 : b === "" ? -1 : a.localeCompare(b)))) {
+    if (byWho.size > 1 || who) askRows.push(el("div", { class: "row med-subhead" }, who || "Anyone"));
+    for (const a of list) askRows.push(medRow(a, { lead: doneBtn(a), sub: itemSummary({ ...a, who: null }) }));
+  }
+  for (const x of scriptAsks) {
+    askRows.push(el("div", { class: "row mrow" },
+      el("span", { class: "med-auto", "aria-hidden": "true" }, "Rx"),
+      el("button", { type: "button", class: "med-row-main", onclick: () => openMedSheet(trackerById(x.s.tracker_id)) },
+        el("span", { class: "row-name" }, `New ${x.name} script`),
+        el("span", { class: "row-sub" }, x.s.status.alerts.find((a) => a.kind === "script").text))));
+  }
+  const copy = asks.length ? el("button", { type: "button", class: "link small", onclick: () => copyAsks(asks, scriptAsks) }, "Copy the list") : null;
+
+  const empty = !asks.length && !visits.length && !issues.length && !due.length && !scripts.length && !scriptAsks.length;
+  return el("div", {},
+    medSection("Coming up", visitRows),
+    medSection("To bring up", askRows, { action: copy }),
+    medSection("Health issues", issues.map((i) => medRow(i))),
+    medSection("Scripts", scripts),
+    medSection("Due soon", due.map((i) => medRow(i, { aside: el("span", { class: `row-aside${i.due_day < today ? " overdue" : ""}` }, i.due_day < today ? "Overdue" : shortDate(i.due_day)) }))),
+    empty ? medEmpty() : null);
+}
+
+function medEmpty() {
+  if (MED.group) return el("p", { class: "hint med-empty" }, "Nothing here yet.");
+  const quick = (kind, label, extra) => el("button", { type: "button", class: "secondary small", onclick: () => openMedicalItem({ kind, ...extra }) }, label);
+  return el("div", { class: "panel med-empty" },
+    el("p", {}, "Start with whatever's on your mind. Everything but a name is optional."),
+    el("div", { class: "chips" },
+      quick("ask", "Something to ask my doctor"), quick("issue", "A health issue"),
+      quick("record", "My glasses prescription", { title: "Glasses prescription", details: { template: "glasses" } }),
+      quick("vaccination", "A vaccination")));
+}
+
+function scriptRows() {
+  const meds = state.trackers.filter(isMeds);
+  return meds.map((t) => {
+    const s = medData.supply.find((x) => x.tracker_id === t.id);
+    const st = s && s.status;
+    const word = t.config.counted_as || "dose";
+    let sub;
+    if (!st) sub = "Supply not tracked. Tap to set it up.";
+    else if (st.script) sub = `By your script, runs out ${st.script.runs_out_text}. ${missedText(st.script, word)}`;
+    else sub = st.runs_out_text ? `${supplyLine(st)}. Add a supply date to compare with your script.` : supplyLine(st);
+    const by = st && st.script_by_text ? el("span", { class: `row-aside${st.alerts.some((a) => a.kind === "script") ? " overdue" : ""}` }, `Script by ${st.script_by_text}`) : null;
+    return el("div", { class: "row mrow" },
+      el("button", { type: "button", class: "med-row-main", onclick: () => openMedSheet(t) },
+        el("span", { class: "row-name" }, t.emoji ? el("span", { class: "emoji", "aria-hidden": "true" }, t.emoji) : null, t.name),
+        el("span", { class: "row-sub" }, sub)),
+      by);
+  });
+}
+
+async function copyAsks(asks, scriptAsks) {
+  const byWho = new Map();
+  for (const a of asks) {
+    const k = (a.who || "").trim() || "Anyone";
+    if (!byWho.has(k)) byWho.set(k, []);
+    byWho.get(k).push(`- ${a.title}${a.region ? ` (${partLabel(a.region).replace(/^Your /, "my ")})` : ""}${a.notes ? `: ${a.notes}` : ""}`);
+  }
+  const lines = [];
+  for (const [who, list] of byWho) lines.push(`${who}:`, ...list, "");
+  if (scriptAsks.length) lines.push("Scripts:", ...scriptAsks.map((x) => `- New ${x.name} script`));
+  const text = lines.join("\n").trim();
+  try { await navigator.clipboard.writeText(text); toast("Copied. Paste it into a message or note"); }
+  catch {
+    const sheet = document.getElementById("sheet");
+    const area = el("textarea", { rows: "10", readonly: true, "aria-label": "Your list" });
+    area.value = text;
+    sheet.replaceChildren(el("div", { class: "sheet-body" }, el("h2", {}, "Your list"),
+      el("p", { class: "row-sub" }, "Select it all and copy it."), area,
+      el("div", { class: "actions" }, el("button", { type: "button", class: "primary", onclick: () => sheet.close() }, "Done"))));
+    sheet.showModal();
+    area.select();
+  }
+}
+
+async function setAskDone(i, view) {
+  try {
+    await api("PUT", `api/medical/${i.id}`, { status: "done", end_day: todayIso() });
+    await loadMedical(); drawMedical(view);
+    toast(`Done: ${i.title}`, "Undo", async () => {
+      await api("PUT", `api/medical/${i.id}`, { status: "open", end_day: i.end_day });
+      await loadMedical(); drawMedical(viewEl());
+    });
+  } catch (err) { toast(err.message); }
+}
+
+function recordsList() {
+  const items = medData.items.filter(inGroup);
+  const allergies = items.filter((i) => i.kind === "allergy").sort((a, b) => (a.status === b.status ? 0 : a.status === "active" ? -1 : 1));
+  const records = items.filter((i) => i.kind === "record").sort((a, b) => (b.start_day || "").localeCompare(a.start_day || ""));
+  // the latest of each vaccine
+  const jabs = new Map();
+  for (const v of items.filter((i) => i.kind === "vaccination").sort((a, b) => (a.start_day || "").localeCompare(b.start_day || ""))) {
+    jabs.set(v.title.toLowerCase(), v);
+  }
+  const shown = [
+    medSection("Allergies", allergies.map((i) => medRow(i, { aside: i.status === "resolved" ? el("span", { class: "row-aside" }, "Outgrown") : null }))),
+    medSection("Records", records.map(recordRow)),
+    medSection("Vaccinations", [...jabs.values()].sort((a, b) => a.title.localeCompare(b.title)).map((i) => medRow(i))),
+  ].filter(Boolean);
+  return el("div", {}, shown.length ? shown : el("div", { class: "panel med-empty" },
+    el("p", {}, "Keep the things you're always asked for: allergies, your glasses prescription, vaccinations, your blood type."),
+    el("div", { class: "chips" },
+      el("button", { type: "button", class: "secondary small", onclick: () => openMedicalItem({ kind: "allergy" }) }, "An allergy"),
+      el("button", { type: "button", class: "secondary small", onclick: () => openMedicalItem({ kind: "record", title: "Glasses prescription", details: { template: "glasses" } }) }, "Glasses prescription"),
+      el("button", { type: "button", class: "secondary small", onclick: () => openMedicalItem({ kind: "vaccination" }) }, "A vaccination"),
+      el("button", { type: "button", class: "secondary small", onclick: () => openMedicalItem({ kind: "record" }) }, "Something else"))));
+}
+
+function recordRow(i) {
+  const d = i.details || {};
+  let extra = null;
+  if (d.template === "glasses" && d.glasses) extra = glassesTable(d.glasses);
+  else if (d.rows && d.rows.length) extra = el("dl", { class: "facts med-facts" }, d.rows.flatMap((r) => [el("dt", {}, r.label), el("dd", {}, r.value)]));
+  return medRow(i, { below: extra });
+}
+
+const GLASSES_COLS = [["sph", "Sphere"], ["cyl", "Cylinder"], ["axis", "Axis"], ["add", "Add"]];
+function glassesTable(g) {
+  const cols = GLASSES_COLS.filter(([k]) => g[`r_${k}`] || g[`l_${k}`]);
+  if (!cols.length && !g.pd) return null;
+  return el("div", { class: "glasses" },
+    cols.length ? el("table", {},
+      el("thead", {}, el("tr", {}, el("td", {}), cols.map(([, label]) => el("th", { scope: "col" }, label)))),
+      el("tbody", {}, [["r", "Right eye"], ["l", "Left eye"]].map(([e, label]) =>
+        el("tr", {}, el("th", { scope: "row" }, label), cols.map(([k]) => el("td", {}, g[`${e}_${k}`] || "–")))))) : null,
+    g.pd ? el("p", { class: "row-sub" }, `Pupil distance ${g.pd}`) : null);
+}
+
+function historyList(view) {
+  const q = MED.query.trim().toLowerCase();
+  const kinds = MED.kinds;
+  const events = [];
+  const today = todayIso();
+  // history is what's happened: questions still to ask and appointments still to come are on Now
+  for (const i of medData.items.filter(inGroup)) {
+    if ((i.kind === "ask" && i.status === "open") || (i.kind === "visit" && i.start_day && i.start_day > today)) continue;
+    const when = i.kind === "issue" || i.kind === "allergy" ? (i.end_day || i.start_day) : (i.start_day || i.end_day || i.created_at.slice(0, 10));
+    events.push({ when, kind: i.kind, item: i, text: `${i.title} ${i.notes || ""} ${i.who || ""} ${itemSummary(i)}` });
+  }
+  if (!MED.group) {
+    for (const s of medData.supply) {
+      const t = trackerById(s.tracker_id);
+      if (!t) continue;
+      for (const p of s.supplies || []) events.push({ when: p.day, kind: "script", supply: p, t, text: `${t.name} script supply` });
+    }
+  }
+  const shown = events.filter((e) => (!kinds.size || kinds.has(e.kind)) && (!q || e.text.toLowerCase().includes(q)))
+    .sort((a, b) => (b.when || "").localeCompare(a.when || ""));
+
+  const search = el("input", { type: "search", class: "med-search", placeholder: "Search your history", "aria-label": "Search your history", value: MED.query });
+  search.addEventListener("input", () => {
+    MED.query = search.value;
+    const pos = search.selectionStart;
+    drawMedical(view);
+    const again = viewEl().querySelector(".med-search");
+    if (again) { again.focus(); again.setSelectionRange(pos, pos); }
+  });
+  const kindChip = (k, label) => el("button", { type: "button", class: "chip", "aria-pressed": kinds.has(k) ? "true" : "false",
+    onclick: () => { if (kinds.has(k)) kinds.delete(k); else kinds.add(k); drawMedical(view); } }, label);
+  const present = new Set(events.map((e) => e.kind));
+  const chips = el("div", { class: "chips med-kinds", role: "group", "aria-label": "Only show" },
+    [...Object.entries(MED_KINDS).map(([k, v]) => [k, v.plural]), ["script", "Script supplies"]].filter(([k]) => present.has(k)).map(([k, l]) => kindChip(k, l)));
+
+  const rows = [];
+  let year = null;
+  for (const e of shown) {
+    const y = (e.when || "").slice(0, 4) || "Undated";
+    if (y !== year) { year = y; rows.push(el("h3", { class: "med-year" }, y)); }
+    if (e.kind === "script") {
+      const p = e.supply;
+      const word = e.t.config.counted_as || "dose";
+      rows.push(el("div", { class: "panel" }, el("div", { class: "row mrow" },
+        el("button", { type: "button", class: "med-row-main", onclick: () => openMedSheet(e.t) },
+          el("span", { class: "row-name" }, `${e.t.name}: ${plainNum(p.quantity)} supplied`),
+          el("span", { class: "row-sub" }, `${shortDate(p.day)} · by the script, ${p.current ? "runs" : "ran"} out ${p.runs_out_text}. ${missedText(p, word)}`)))));
+    } else {
+      rows.push(el("div", { class: "panel" }, medRow(e.item, { aside: el("span", { class: "row-aside" }, MED_KINDS[e.kind].short) })));
+    }
+  }
+  return el("div", {}, events.length ? [search, chips] : null,
+    rows.length ? el("div", { class: "med-history" }, rows)
+      : el("p", { class: "hint med-empty" }, events.length ? "Nothing matches." : "Your history fills in as you add issues, appointments, vaccinations and refills."));
+}
+
+/* ---------- adding and editing ---------- */
+
+function openMedicalAdd(region) {
+  const sheet = document.getElementById("sheet");
+  const go = (kind, extra = {}) => openMedicalItem({ kind, region: region || null, ...extra });
+  const opt = (kind, extra, label, hint) => el("button", { type: "button", class: "add-kind", onclick: () => go(kind, extra) },
+    el("span", { class: "row-name" }, label), el("span", { class: "row-sub" }, hint));
+  sheet.replaceChildren(el("div", { class: "sheet-body" },
+    el("div", { class: "med-sheet-head" }, el("h2", {}, region ? `Add for ${partLabel(region).replace(/^Your /, "your ")}` : "Add to Medical"),
+      el("button", { type: "button", class: "iconbtn plain", "aria-label": "Close", onclick: () => sheet.close() }, svgIcon(ICONS.close))),
+    el("div", { class: "add-kinds" },
+      ["ask", "issue", "visit", "allergy", "vaccination", "procedure", "test"].map((k) => opt(k, {}, MED_KINDS[k].label, MED_KINDS[k].hint)),
+      opt("record", { title: "Glasses prescription", details: { template: "glasses" } }, "Glasses prescription", "Sphere, cylinder, axis and pupil distance"),
+      opt("record", {}, "Another record", "Blood type, Medicare number, anything to keep"))));
+  if (!sheet.open) sheet.showModal();
+}
+
+function openMedicalItem(item) {
+  const sheet = document.getElementById("sheet");
+  const isNew = !item.id;
+  const kind = item.kind;
+  const spec = MED_KINDS[kind];
+  const d = { ...(item.details || {}) };
+  const today = todayIso();
+  const inputs = {};
+  const text = (key, value, attrs = {}) => (inputs[key] = el("input", { type: "text", value: value || "", ...attrs }));
+  const date = (key, value, attrs = {}) => (inputs[key] = el("input", { type: "date", value: value || "", ...attrs }));
+  const area = (key, value, attrs = {}) => { const a = el("textarea", { rows: "3", ...attrs }); a.value = value || ""; return (inputs[key] = a); };
+
+  const title = text("title", item.title, { required: true, maxlength: "120", placeholder: spec.placeholder });
+  // who: names you've used before come first
+  const used = [...new Set(medData.items.map((i) => (i.who || "").trim()).filter(Boolean))];
+  const whoList = el("datalist", { id: "med-who-list" }, [...used, ...MED_WHO.filter((w) => !used.includes(w))].map((w) => el("option", { value: w })));
+  const who = text("who", item.who, { list: "med-who-list", maxlength: "80", autocomplete: "off" });
+
+  let status = item.status || (MED_STATUS[kind] ? MED_STATUS[kind][0][0] : null);
+  const statusSeg = MED_STATUS[kind] ? el("div", { class: "seg" }) : null;
+  const drawStatus = () => {
+    if (!statusSeg) return;
+    statusSeg.replaceChildren(...MED_STATUS[kind].map(([v, label]) => el("button", { type: "button", "aria-pressed": status === v ? "true" : "false",
+      onclick: () => { status = v; markSheetChanged(); drawStatus(); drawWhen(); } }, label)));
+  };
+
+  // part of the body: optional, grouped like the figure
+  const region = el("select", {}, el("option", { value: "" }, "Not one place"),
+    [["Mind, skin, whole body", BODY_EXTRA], ["Front and both sides", BODY.filter((b) => b.view !== "back")], ["Back", BODY.filter((b) => b.view === "back")]]
+      .map(([label, list]) => el("optgroup", { label }, list.flatMap((b) => b.parts).map((p) => el("option", { value: p }, partLabel(p))))));
+  region.value = item.region || "";
+
+  const fields = [];
+  const endWrap = el("div", {});
+  const drawWhen = () => { endWrap.hidden = !(kind === "issue" || kind === "allergy" || kind === "ask") || status === MED_STATUS[kind][0][0] || status === "managed"; };
+
+  if (kind === "issue") {
+    const sev = selectOf([["", "Not set"], ...SEVERITY.map((x) => [x, x])], d.severity || "");
+    inputs.severity = sev;
+    const meds = state.trackers.filter(isMeds);
+    const chosen = new Set(d.meds || []);
+    const medChips = meds.length ? el("div", { class: "chips" }, meds.map((t) => {
+      const b = el("button", { type: "button", class: "chip", "aria-pressed": chosen.has(t.id) ? "true" : "false" }, t.name);
+      b.addEventListener("click", () => { if (chosen.has(t.id)) chosen.delete(t.id); else chosen.add(t.id); b.setAttribute("aria-pressed", chosen.has(t.id) ? "true" : "false"); markSheetChanged(); });
+      return b;
+    })) : null;
+    inputs.meds = { get value() { return [...chosen]; } };
+    fields.push(field(spec.title, title), field("Status", statusSeg),
+      el("div", { class: "field-pair" }, field("Since", date("start_day", item.start_day, { max: today })), field("How bad", sev)),
+      endWrap,
+      field("Looked after by", who),
+      medChips ? field("Treated with", medChips) : null);
+    endWrap.append(field("Resolved on", date("end_day", item.end_day, { max: today })));
+  } else if (kind === "ask") {
+    const issues = medData.items.filter((i) => i.kind === "issue");
+    const about = selectOf([["", "Nothing in particular"], ...issues.map((i) => [String(i.id), i.title])], d.about ? String(d.about) : "");
+    inputs.about = about;
+    fields.push(field(spec.title, title), field("Who with", who, "Leave it empty for anyone."),
+      issues.length ? field("About", about) : null,
+      field("Status", statusSeg), endWrap);
+    endWrap.append(field("What they said", area("answer", d.answer, { rows: "2" })));
+  } else if (kind === "visit") {
+    const time = el("input", { type: "time", value: d.time || "" });
+    inputs.time = time;
+    fields.push(field(spec.title, title), field("Who", who),
+      el("div", { class: "field-pair" }, field("Date", date("start_day", item.start_day || today)), field("Time", time)),
+      field("Where", text("where", d.where)));
+    // what's waiting to be brought up with this person
+    const open = medData.items.filter((a) => a.kind === "ask" && a.status === "open" && item.who && (a.who || "").toLowerCase() === item.who.toLowerCase());
+    if (open.length) fields.push(el("div", { class: "subpanel" }, el("strong", {}, "To bring up"), el("ul", { class: "supply-lines" }, open.map((a) => el("li", {}, a.title)))));
+    fields.push(field("What happened", area("outcome", d.outcome, { rows: "2" })));
+  } else if (kind === "vaccination") {
+    fields.push(field(spec.title, title),
+      el("div", { class: "field-pair" }, field("Given on", date("start_day", item.start_day, { max: today })), field("Dose", text("dose_no", d.dose_no, { placeholder: "1st, booster" }))),
+      field("Next due", date("due_day", item.due_day)),
+      el("div", { class: "field-pair" }, field("Where", text("where", d.where)), field("Batch number", text("batch", d.batch))));
+  } else if (kind === "allergy") {
+    const sev = selectOf([["", "Not set"], ...SEVERITY.map((x) => [x, x]), ["Anaphylaxis", "Anaphylaxis"]], d.severity || "");
+    inputs.severity = sev;
+    fields.push(field(spec.title, title), field("What happens", text("reaction", d.reaction, { placeholder: "Hives, swelling" })),
+      el("div", { class: "field-pair" }, field("How bad", sev), field("Found", date("start_day", item.start_day, { max: today }))),
+      field("Status", statusSeg), endWrap);
+    endWrap.append(field("Outgrown by", date("end_day", item.end_day, { max: today })));
+  } else if (kind === "procedure") {
+    fields.push(field(spec.title, title), field("Date", date("start_day", item.start_day)),
+      el("div", { class: "field-pair" }, field("Who", who), field("Where", text("where", d.where))),
+      field("How it went", area("outcome", d.outcome, { rows: "2" })));
+  } else if (kind === "test") {
+    fields.push(field(spec.title, title),
+      el("div", { class: "field-pair" }, field("Result", text("result", d.result)), field("Normal range", text("range", d.range))),
+      el("div", { class: "field-pair" }, field("Date", date("start_day", item.start_day, { max: today })), field("Ordered by", who)));
+  } else if (kind === "record") {
+    fields.push(field(spec.title, title));
+    if (d.template === "glasses") fields.push(glassesEditor(d.glasses || {}, inputs));
+    else fields.push(rowsEditor(d.rows || [], inputs));
+    fields.push(el("div", { class: "field-pair" }, field("Date", date("start_day", item.start_day, { max: today })), field(d.template === "glasses" ? "Valid until" : "Review by", date("due_day", item.due_day))),
+      field("From", who));
+  }
+  fields.push(field("Part of the body", region), field("Notes", area("notes", item.notes)));
+  drawStatus(); drawWhen();
+
+  const err = el("p", { class: "form-error", role: "alert", hidden: true });
+  const del = isNew ? null : el("button", { type: "button", class: "secondary danger", onclick: async () => {
+    try {
+      const gone = await api("DELETE", `api/medical/${item.id}`);
+      sheet.close(); await loadMedical(); drawMedical(viewEl());
+      toast(`Removed ${gone.title}`, "Undo", async () => {
+        const { id, user_id, created_at, updated_at, ...back } = gone;
+        await api("POST", "api/medical", back); await loadMedical(); drawMedical(viewEl());
+      });
+    } catch (e) { toast(e.message); }
+  } }, "Remove");
+  const form = el("form", { method: "dialog", class: "med-form even-pairs" },
+    el("h2", {}, isNew ? spec.label : item.title), err, whoList, fields,
+    el("div", { class: "actions" },
+      el("button", { type: "submit", class: "primary" }, "Save"), del,
+      el("button", { type: "button", class: "link", onclick: () => sheet.close() }, "Cancel")));
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const val = (k) => (inputs[k] ? inputs[k].value : undefined);
+    const details = {};
+    for (const k of ["severity", "answer", "time", "where", "outcome", "dose_no", "batch", "reaction", "result", "range"]) {
+      if (inputs[k]) details[k] = inputs[k].value.trim() || null;
+    }
+    if (inputs.about) details.about = inputs.about.value ? Number(inputs.about.value) : null;
+    if (inputs.meds) details.meds = inputs.meds.value;
+    if (kind === "record") {
+      if (d.template) details.template = d.template;
+      if (inputs.glasses) details.glasses = inputs.glasses.value;
+      if (inputs.rows) details.rows = inputs.rows.value;
+    }
+    const body = {
+      kind, title: title.value, status, region: region.value || null, who: val("who") ?? null, notes: val("notes") || null,
+      start_day: val("start_day") || null, end_day: endWrap.hidden ? null : (val("end_day") || (status !== MED_STATUS[kind]?.[0][0] && kind !== "issue" && kind !== "allergy" ? today : null)),
+      due_day: val("due_day") || null, details,
+    };
+    if (kind === "ask" && status === "done" && !body.end_day) body.end_day = item.end_day || today;
+    try {
+      if (isNew) await api("POST", "api/medical", body); else await api("PUT", `api/medical/${item.id}`, body);
+      sheet.close();
+      await loadMedical();
+      if (currentTab() === "medical") drawMedical(viewEl());
+      toast(isNew ? `Added ${body.title.trim()}` : "Saved");
+    } catch (e) { err.textContent = e.message; err.hidden = false; }
+  });
+  sheet.replaceChildren(form);
+  if (!sheet.open) sheet.showModal();
+  if (isNew && !item.title) title.focus();
+}
+
+function glassesEditor(g, inputs) {
+  const cells = {};
+  const cell = (key, label) => (cells[key] = el("input", { type: "text", inputmode: "decimal", value: g[key] || "", "aria-label": label, maxlength: "20", class: "glasses-in" }));
+  const table = el("table", { class: "glasses-edit" },
+    el("thead", {}, el("tr", {}, el("td", {}), GLASSES_COLS.map(([, label]) => el("th", { scope: "col" }, label)))),
+    el("tbody", {}, [["r", "Right eye", "Right"], ["l", "Left eye", "Left"]].map(([e, label, short]) =>
+      el("tr", {}, el("th", { scope: "row", "aria-label": label }, short), GLASSES_COLS.map(([k, col]) => el("td", {}, cell(`${e}_${k}`, `${label} ${col.toLowerCase()}`)))))));
+  const pd = cell("pd", "Pupil distance");
+  inputs.glasses = { get value() { const out = {}; for (const [k, i] of Object.entries(cells)) if (i.value.trim()) out[k] = i.value.trim(); return out; } };
+  return el("div", { class: "field", role: "group", "aria-label": "Prescription" },
+    el("span", {}, "Prescription"), el("div", { class: "glasses-scroll" }, table),
+    el("label", { class: "inline-field glasses-pd" }, el("span", {}, "Pupil distance"), pd));
+}
+
+function rowsEditor(rows, inputs) {
+  const list = el("div", { class: "rows-edit" });
+  const addRow = (r = { label: "", value: "" }) => {
+    const label = el("input", { type: "text", value: r.label, placeholder: "Name", "aria-label": "Name", maxlength: "60" });
+    const value = el("input", { type: "text", value: r.value, placeholder: "Value", "aria-label": "Value", maxlength: "200" });
+    const row = el("div", { class: "rows-edit-row" }, label, value,
+      el("button", { type: "button", class: "iconbtn plain", "aria-label": "Remove this row", onclick: () => { row.remove(); markSheetChanged(); } }, svgIcon(ICONS.close)));
+    list.append(row);
+    return label;
+  };
+  (rows.length ? rows : [{ label: "", value: "" }]).forEach((r) => addRow(r));
+  inputs.rows = { get value() {
+    return [...list.querySelectorAll(".rows-edit-row")].map((r) => { const [a, b] = r.querySelectorAll("input"); return { label: a.value.trim(), value: b.value.trim() }; })
+      .filter((r) => r.label || r.value);
+  } };
+  return el("div", { class: "field", role: "group", "aria-label": "Details" },
+    el("span", {}, "Details"), list,
+    el("button", { type: "button", class: "link", onclick: () => addRow().focus() }, "Add a row"));
+}

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.35.0
+
+**Medical, and your supply as your doctor sees it.**
+
+- **A new Medical tab.** A body map on one side and your list on the other. Tap a part of the body to see what's there or add something for it. **Now** shows appointments coming up, what to bring up (grouped by who it's for, with **Copy the list**), your health issues, your scripts and anything due soon. **Records** keeps allergies, your glasses prescription and other records, and vaccinations. **History** has everything that's happened, searchable. Only a name is needed for anything you add.
+- **Supply date.** A medication's supply now has a **Supply date** and **How many supplied** (a refill fills them in). From them, the medication shows when you'd run out if every dose was taken, as your doctor would work it out, and how many doses weren't logged so far: "By your script, runs out 31 Dec. 2 capsules not logged so far."
+- Each refill keeps the supply before it, so Medical → History shows every supply and how many weren't logged during it.
+
 ## 0.34.0
 
 - **Today's water for Home Assistant.** The "Reminders waiting" sensor now carries `water`: today's total, the goal and the unit (for example 3 of 8 glasses), so dashboards and other apps (such as Stimworld) can show a water meter.

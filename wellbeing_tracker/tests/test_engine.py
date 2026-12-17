@@ -1535,3 +1535,44 @@ def test_closing_a_dose_on_the_list_skips_it(env):
     run(engine.tick())
     assert dose_rows(db, v["id"])[0]["status"] == "skipped"
     assert todo_calls(ha) == []  # nothing to take off: it's gone already
+
+
+def test_supply_date_gives_the_doctors_run_out_date_and_missed_doses(env):
+    """From the supply date, the amount supplied and how many a day: when it should run out if
+    every dose is taken, and how many weren't logged against it so far."""
+    db, ha, clock, engine, med = env
+    c = supply_env(env, last_refill="2026-10-01", supplied=30)
+    for d in range(1, 14):  # 1-13 Oct: two a day, except one on 5 and 9 Oct
+        n = 1 if d in (5, 9) else 2
+        db.save_checkin("u1", f"2026-10-{d:02d}T08:00:00+11:00", [{"tracker_id": c["id"], "value_num": n}])
+    sup = engine.get_supply("u1", c["id"])
+    script = sup["status"]["script"]
+    assert (script["runs_out"], script["runs_out_text"]) == ("2026-10-16", "16 Oct")
+    assert (script["expected"], script["logged"], script["missed"], script["extra"]) == (26, 24, 2, 0)
+    assert script["current"] and len(sup["supplies"]) == 1
+
+
+def test_a_refill_starts_a_new_supply_and_keeps_the_last_one(env):
+    db, ha, clock, engine, med = env
+    c = supply_env(env, last_refill="2026-09-14", supplied=60)
+    db.save_checkin("u1", "2026-09-20T08:00:00+11:00", [{"tracker_id": c["id"], "value_num": 2}])
+    r = engine.refill("u1", c["id"], {"quantity": 60, "day": "2026-10-13"})
+    assert r["settings"]["last_refill"] == "2026-10-13" and r["settings"]["supplied"] == 60
+    assert r["settings"]["history"] == [{"day": "2026-09-14", "quantity": 60}]
+    now, before = r["supplies"]
+    assert now["current"] and now["runs_out"] == "2026-11-12"
+    # the earlier supply ran 14 Sep to 13 Oct: 29 days at 2 a day is 58 expected, only 2 logged
+    assert (before["day"], before["until"], before["expected"], before["logged"], before["missed"]) == (
+        "2026-09-14", "2026-10-13", 58, 2, 56)
+    # Undo puts the earlier settings back, history and all
+    back = engine.save_supply("u1", c["id"], r["previous"])
+    assert back["settings"]["history"] == [] and len(back["supplies"]) == 1
+
+
+def test_correcting_the_supply_date_is_not_a_new_supply(env):
+    db, ha, clock, engine, med = env
+    c = supply_env(env, last_refill="2026-10-05", supplied=30)
+    r = engine.save_supply("u1", c["id"], {"last_refill": "2026-10-03"})
+    assert r["settings"]["history"] == []
+    r = engine.save_supply("u1", c["id"], {"last_refill": "2026-10-10", "supplied": 28})
+    assert r["settings"]["history"] == [{"day": "2026-10-03", "quantity": 30}]

@@ -18,7 +18,9 @@ SUPPLY_DEFAULTS = {
     "count_at": None,      # ISO date-time the count was taken (or the last refill added)
     "per_day": None,       # how many a day; None = worked out from reminders, then from what you log
     "pack": None,          # usual refill size, e.g. 100
-    "last_refill": None,   # date of the last refill (for the early supply rule)
+    "last_refill": None,   # supply date: when the latest supply was dispensed (also for the early supply rule)
+    "supplied": None,      # how many came in that supply; None = the usual refill
+    "history": [],         # earlier supplies, newest last: [{"day", "quantity"}]
     "refill_gap": None,    # days: can't refill again sooner than this (early supply rule)
     "repeats": None,       # repeats left on the script; None = not tracked
     "expires": None,       # date the script is valid until
@@ -26,6 +28,53 @@ SUPPLY_DEFAULTS = {
     "warn_script": 21,     # ... before I need a new script (repeats used up, or the script ends)
     "warn_expiry": 30,     # no longer used: script expiry is part of warn_script
 }
+
+
+HISTORY_KEEP = 60  # supplies remembered, about five years of monthly scripts
+
+
+def record_supply(s: dict, day: str | None, quantity) -> dict:
+    """Note a supply (a refill, or a supply date set by hand) in the history, one per day."""
+    if not day or not quantity:
+        return s
+    history = [h for h in s.get("history") or [] if h.get("day") != day]
+    history.append({"day": day, "quantity": quantity})
+    return {**s, "history": sorted(history, key=lambda h: h["day"])[-HISTORY_KEEP:]}
+
+
+def supply_periods(s: dict) -> list[dict]:
+    """Each supply from its date until the next one (or today): [{"day", "quantity", "until"}], oldest first."""
+    rows = {h["day"]: h["quantity"] for h in s.get("history") or []}
+    current = s.get("supplied") or s.get("pack")
+    if s.get("last_refill") and current:
+        rows[s["last_refill"]] = current
+    days = sorted(rows)
+    return [{"day": d, "quantity": rows[d], "until": days[i + 1] if i + 1 < len(days) else None}
+            for i, d in enumerate(days)]
+
+
+def by_script(period: dict, per_day: float | None, logged: float, today: date) -> dict | None:
+    """The doctor's view of one supply: when it should run out if every dose is taken, and how
+    many doses weren't logged against it so far (up to yesterday, or to the next supply)."""
+    if not per_day:
+        return None
+    start = date.fromisoformat(period["day"])
+    qty = float(period["quantity"])
+    runs_out = start + timedelta(days=int(qty // per_day))
+    end = date.fromisoformat(period["until"]) if period.get("until") else today
+    elapsed = max(0, (min(end, runs_out) - start).days)
+    expected = min(qty, elapsed * per_day)
+    missed = round(max(0.0, expected - logged), 1)
+    extra = round(max(0.0, logged - expected), 1)
+    clean = lambda n: int(n) if n == int(n) else n
+    return {
+        "day": period["day"], "day_text": nice_date(start, today),
+        "quantity": clean(qty), "until": period.get("until"),
+        "runs_out": runs_out.isoformat(), "runs_out_text": nice_date(runs_out, today),
+        "expected": clean(round(expected, 1)), "logged": clean(round(logged, 1)),
+        "missed": clean(missed), "extra": clean(extra),
+        "current": not period.get("until"),
+    }
 
 
 def supply_settings(saved: dict | None) -> dict:
@@ -74,7 +123,18 @@ def normalise_supply(data: dict) -> dict:
         s["count_at"] = None
     s["per_day"] = _num(s["per_day"], "How many a day", 0.01, 100)
     s["pack"] = _num(s["pack"], "Usual refill", 1, 10000)
-    s["last_refill"] = _day(s["last_refill"], "Last refill")
+    s["last_refill"] = _day(s["last_refill"], "Supply date")
+    s["supplied"] = _num(s["supplied"], "How many in that supply", 0.01, 10000)
+    history = []
+    for h in s["history"] if isinstance(s["history"], list) else []:
+        if not isinstance(h, dict):
+            continue
+        day = _day(h.get("day"), "Supply date")
+        qty = _num(h.get("quantity"), "How many in that supply", 0.01, 10000)
+        if day and qty:
+            history.append({"day": day, "quantity": qty})
+    history.sort(key=lambda h: h["day"])
+    s["history"] = history[-HISTORY_KEEP:]
     s["refill_gap"] = _num(s["refill_gap"], "Days between refills", 1, 365, whole=True)
     s["repeats"] = _num(s["repeats"], "Repeats left", 0, 99, whole=True)
     s["expires"] = _day(s["expires"], "Script valid until")

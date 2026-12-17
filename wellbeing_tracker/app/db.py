@@ -310,6 +310,28 @@ MIGRATIONS: list[str] = [
     ALTER TABLE supply_todos ADD COLUMN dismissed INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE supply_todos ADD COLUMN description TEXT;
     """,
+    # 20: Medical: health issues, things to bring up, visits, vaccinations, records and the like,
+    # each optionally on a part of the body. details holds what's particular to each kind.
+    """
+    CREATE TABLE medical_items (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        kind         TEXT NOT NULL,
+        title        TEXT NOT NULL,
+        status       TEXT,
+        region       TEXT,
+        start_day    TEXT,
+        end_day      TEXT,
+        due_day      TEXT,
+        who          TEXT,
+        notes        TEXT,
+        details      TEXT NOT NULL DEFAULT '{}',
+        pinned       INTEGER NOT NULL DEFAULT 0,
+        created_at   TEXT NOT NULL,
+        updated_at   TEXT NOT NULL
+    );
+    CREATE INDEX medical_items_user ON medical_items (user_id, kind);
+    """,
 ]
 
 

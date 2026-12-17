@@ -233,7 +233,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 .inline-field > span { color: var(--muted); min-width: 4.5em; }
 
-input[type="text"], input[type="number"], textarea, select {
+input[type="text"], input[type="number"], input[type="search"], textarea, select {
   width: 100%;
   padding: 10px 12px;
   border-radius: var(--radius-sm);
@@ -327,7 +327,7 @@ a.secondary { display: inline-flex; align-items: center; align-self: flex-start;
   height: calc(var(--tabs-h) + env(safe-area-inset-bottom));
   padding-bottom: env(safe-area-inset-bottom);
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   background: var(--surface);
   border-top: 1px solid var(--line);
   z-index: 6;
@@ -1652,3 +1652,87 @@ h2.card-title { margin: 0; font-size: 1.05rem; }
 .time-row.with-qty { grid-template-columns: minmax(7.2em, 8em) 3.4em minmax(4em, 1fr) auto; }
 .time-row.with-qty .time-field-btn { padding: 0 10px; gap: 6px; }
 .time-row.with-qty .time-word { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+
+/* ---------- 0.35: supply as the doctor sees it ---------- */
+.by-script { margin: 12px 0 4px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--sunken); }
+
+/* ---------- 0.35: Medical ---------- */
+.view.wide { max-width: 1040px; }
+.med-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.med-head .primary svg, .med-filter .secondary svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; vertical-align: -3px; margin-right: 4px; }
+.med-layout { display: grid; gap: 16px; }
+@media (min-width: 760px) {
+  .med-layout { grid-template-columns: minmax(250px, 320px) 1fr; align-items: start; gap: 24px; }
+  .body-panel { position: sticky; top: 16px; }
+}
+.body-panel { padding: 12px 14px 14px; display: grid; gap: 10px; justify-items: center; }
+.body-toggle { justify-content: center; }
+.body-figure { position: relative; width: 100%; display: grid; justify-items: center; }
+.body-svg { width: min(100%, 230px); height: auto; max-height: 42vh; overflow: visible; }
+@media (min-width: 760px) { .body-svg { max-height: 62vh; width: 100%; } }
+.body-part { cursor: pointer; outline: none; }
+.body-part ellipse, .body-part rect { fill: var(--sunken); stroke: var(--muted); stroke-width: 1.2; transition: fill 0.12s; }
+.body-part:hover ellipse, .body-part:hover rect { fill: color-mix(in srgb, var(--accent) 18%, var(--sunken)); }
+.body-part.has ellipse, .body-part.has rect { fill: color-mix(in srgb, var(--sev2) 22%, var(--sunken)); }
+.body-part.selected ellipse, .body-part.selected rect { fill: var(--accent); stroke: var(--accent); }
+.body-part:focus-visible ellipse, .body-part:focus-visible rect { stroke: var(--accent); stroke-width: 3; }
+.pin { pointer-events: none; }
+.pin line { stroke: var(--ink); stroke-width: 1.6; }
+.pin circle { fill: var(--sev3); stroke: var(--surface); stroke-width: 1.5; }
+.pin.ask circle { fill: var(--accent); }
+.pin text { fill: #fff; font-size: 10px; font-weight: 700; font-family: var(--font); }
+:root[data-theme="dark"] .pin text { fill: #10161c; }
+.body-sides { position: absolute; inset: auto 0 0; display: flex; justify-content: space-between; font-size: 0.78rem; color: var(--muted); pointer-events: none; }
+.body-extra { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.chip-count { min-width: 20px; padding: 0 6px; border-radius: 10px; background: var(--sev3); color: #fff; font-size: 0.78rem; font-weight: 700; line-height: 20px; text-align: center; }
+:root[data-theme="dark"] .chip-count { color: #10161c; }
+.body-select { width: 100%; max-width: 260px; }
+.med-tabs { display: grid; grid-template-columns: repeat(3, 1fr); }
+.med-tabs button { justify-content: center; }
+.med-row-body { flex: 1; min-width: 0; }
+.med-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 12px; }
+.med-group { margin-top: 20px; }
+.med-group-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.med-group-head .link { padding: 4px 0; }
+.mrow { padding: 10px 14px; display: flex; align-items: center; gap: 10px; }
+.med-row-main { flex: 1; min-width: 0; display: grid; gap: 2px; text-align: left; background: none; border: 0; padding: 0; cursor: pointer; min-height: 44px; align-content: center; }
+.med-row-main:hover .row-name { text-decoration: underline; }
+.mrow .row-aside { flex: none; max-width: 40%; }
+.row-aside.overdue { color: var(--danger); font-weight: 700; }
+.med-subhead { padding-top: 10px; padding-bottom: 2px; font-size: 0.85rem; font-weight: 700; color: var(--muted); }
+.med-subhead + .row { border-top: 0; }
+.med-check { flex: none; width: 36px; height: 36px; border-radius: 50%; }
+.med-check svg { stroke: var(--muted); }
+.med-check:hover svg { stroke: var(--accent); }
+.med-auto { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; background: var(--sunken); font-weight: 700; font-size: 0.8rem; color: var(--muted); }
+.med-empty { padding: 16px; margin-top: 18px; }
+.med-empty p { margin: 0 0 12px; }
+.med-search { width: 100%; margin-top: 14px; }
+.med-kinds { margin-top: 10px; }
+.med-year { margin: 20px 0 8px; font-size: 1rem; color: var(--muted); }
+.med-history { display: grid; gap: 8px; }
+.med-history > .panel { margin: 0; }
+.med-facts { margin-top: 6px; font-size: 0.9rem; }
+.glasses table, .glasses-edit { border-collapse: collapse; font-size: 0.9rem; margin-top: 6px; }
+.glasses th, .glasses td, .glasses-edit th, .glasses-edit td { padding: 3px 8px 3px 0; text-align: left; font-weight: 400; }
+.glasses thead th, .glasses-edit thead th { color: var(--muted); font-size: 0.82rem; }
+.glasses tbody th, .glasses-edit tbody th { font-weight: 700; white-space: nowrap; }
+.glasses-scroll { overflow-x: auto; }
+.glasses-edit { width: 100%; table-layout: fixed; }
+.glasses-edit thead td, .glasses-edit tbody th { width: 3.4em; }
+.glasses-in { font-size: 0.95rem; }
+.glasses-in { width: 100%; min-width: 0; padding-left: 4px; padding-right: 4px; text-align: center; }
+.glasses-pd { margin-top: 10px; }
+.glasses-pd input { width: 6em; }
+.rows-edit { display: grid; gap: 8px; }
+.rows-edit-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto; gap: 8px; align-items: center; }
+.rows-edit-row input { min-width: 0; width: 100%; }
+.add-kinds { display: grid; gap: 8px; }
+.add-kind { display: grid; gap: 2px; text-align: left; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); cursor: pointer; }
+.add-kind:hover { border-color: var(--accent); }
+.med-form textarea { width: 100%; }
+@media (forced-colors: active) {
+  .body-part ellipse, .body-part rect { fill: Canvas; stroke: CanvasText; }
+  .body-part.selected ellipse, .body-part.selected rect { fill: Highlight; }
+  .pin circle { fill: CanvasText; } .pin text { fill: Canvas; }
+}

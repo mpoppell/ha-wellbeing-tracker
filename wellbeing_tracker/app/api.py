@@ -7,6 +7,7 @@ from datetime import date
 
 from fastapi import APIRouter, Body, Depends, Query, Request
 
+from . import medical
 from .db import Database
 from .trackers import SEVERITY_LABELS, ValidationError
 
@@ -237,6 +238,29 @@ def build_router(current_user) -> APIRouter:
     def refill(tracker_id: int, payload: dict = Body(...), user: dict = Depends(current_user),
                e=Depends(engine)) -> dict:
         return e.refill(user["id"], tracker_id, payload)
+
+    # ----- medical -----
+
+    @router.get("/medical")
+    def medical_list(user: dict = Depends(current_user), d: Database = Depends(db)) -> list[dict]:
+        with d.connect() as conn:
+            return medical.list_items(conn, user["id"])
+
+    @router.post("/medical", status_code=201)
+    def medical_create(payload: dict = Body(...), user: dict = Depends(current_user), d: Database = Depends(db)) -> dict:
+        with d.connect() as conn:
+            return medical.create(conn, user["id"], payload)
+
+    @router.put("/medical/{item_id}")
+    def medical_update(item_id: int, payload: dict = Body(...), user: dict = Depends(current_user),
+                       d: Database = Depends(db)) -> dict:
+        with d.connect() as conn:
+            return medical.update(conn, user["id"], item_id, payload)
+
+    @router.delete("/medical/{item_id}")
+    def medical_delete(item_id: int, user: dict = Depends(current_user), d: Database = Depends(db)) -> dict:
+        with d.connect() as conn:
+            return medical.delete(conn, user["id"], item_id)
 
     @router.get("/doses/today")
     async def doses_today(user: dict = Depends(current_user), e=Depends(engine)) -> list[dict]:

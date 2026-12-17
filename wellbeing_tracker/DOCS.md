@@ -111,10 +111,13 @@ Tap a medication's name on Check-in, then **Set up**:
 - **How many do you have now?** Each dose you log comes off what's left.
 - **How many a day?** Starts from your reminder times and amounts. Change it to match your script.
 - **How many in a refill?**
-- **Your script**: repeats left, when the script ends, the last refill, and **Refill again after** (for medicines that can't be refilled too soon).
+- **Supply date** and **How many supplied**: when the pharmacy gave you this supply, and how many. **Refill** fills these in for you.
+- **Your script**: repeats left, when the script ends, and **Refill again after** (for medicines that can't be refilled too soon).
 - **Warn me** X days before you run out, and X days before you need a new script.
 
 The medication's sheet shows "About 28 days left", when it runs out, repeats left and **New script needed by**, with a small **Refill** button. A new script is needed when your supply plus the repeats left would run out, or when the script ends, whichever comes first.
+
+**By your script.** From the supply date, the amount supplied and how many a day, the sheet also shows when you'd run out if every dose was taken, the way your doctor or pharmacist would work it out: "By your script, runs out 31 Dec. 30 supplied 1 Dec. 2 capsules not logged so far." Your own count can run later than that date when doses were missed (or not logged). Doses on the supply date count towards it; today's don't until tomorrow. Each refill starts a new supply and keeps the last one, so **Medical → History** shows every supply with how many weren't logged during it. Changing the supply date to an earlier one corrects it; a later one is a new supply.
 
 **Add to a to-do list** (in Settings → Supply and scripts): choose a Home Assistant to-do list, and "Refill …" and "See your doctor for a new … script" go on it when their warnings start, each with its due date. They tick themselves off when you log the refill or the new script. Apps that show that list (Stimworld, for one) show them too.
 
@@ -154,6 +157,17 @@ Taking Vyvanse at 7:04 schedules Dex for 2:04. Taking that Dex at 2:10 schedules
 ### Devices and alerts (per person)
 
 Combine medications due at the same time into one reminder, offer **Undo** for a minute after answering, allow swiping reminders away, snooze length, quiet hours (no alarm sounds or announcements), and which speakers and voice to use for announcements, optionally only when you're home.
+
+## Medical
+
+The **Medical** tab keeps your health in one place: a body map on one side and your list on the other (on a phone, the map is above the list). Only you can see your own.
+
+- **Tap a part of the body** to see only what's there, and to add something for it. Front and Back turn the figure around; it's labelled with your right and your left. **Mind and mood**, **Skin** and **Whole body** sit beside it, and the list underneath it does the same for anyone who'd rather not tap the picture. A pin with a number shows where something's going on now.
+- **Now**: appointments coming up (with how many things to bring up with that person), **To bring up** grouped by who it's for (tick one off when it's done; **Copy the list** to paste into a message or note before an appointment), new scripts you'll need soon, your health issues, your scripts as your doctor sees them, and vaccinations or records due in the next 90 days.
+- **Records**: allergies, records such as your glasses prescription (right and left eye: sphere, cylinder, axis, add, pupil distance) or anything else as name and value rows (blood type, Medicare number), and the latest of each vaccination.
+- **History**: everything that's happened, newest first, by year: resolved issues, questions you've asked and what they said, past appointments, vaccinations, procedures, test results and each script supply. Search it, or choose which kinds to show.
+
+**Add** offers: something to bring up, a health issue, an appointment, an allergy, a vaccination, a procedure, a test result, a glasses prescription, or another record. Only a name is needed; everything else is optional and can be changed later. A health issue can say which medications treat it; something to bring up can say which issue it's about. **Remove** has Undo.
 
 ## Check-in reminders
 

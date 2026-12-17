@@ -46,7 +46,7 @@ from .schedule import (
 )
 from . import encourage
 from . import sleep as sleepdata
-from .supply import normalise_supply, status as supply_status, supply_settings
+from .supply import by_script, normalise_supply, record_supply, status as supply_status, supply_periods, supply_settings
 from .trackers import ValidationError
 
 log = logging.getLogger(__name__)
@@ -1993,9 +1993,27 @@ class Engine:
         guess = self._per_day_guess(conn, tracker["id"], cfg, now)
         view = {"tracker_id": tracker["id"], "settings": s, "guess": {"per_day": guess[0], "source": guess[1]}}
         if s["enabled"]:
+            today = self._local_today(now)
             view["status"] = supply_status(s, self._used_since(conn, tracker["id"], s["count_at"]), guess,
-                                           cfg.get("counted_as") or "dose", self._local_today(now))
+                                           cfg.get("counted_as") or "dose", today)
+            view["supplies"] = self._by_script(conn, tracker["id"], s, view["status"]["per_day"], today)
+            view["status"]["script"] = view["supplies"][0] if view["supplies"] and view["supplies"][0]["current"] else None
         return view
+
+    def _by_script(self, conn, tracker_id: int, s: dict, per_day, today: date) -> list[dict]:
+        """Each supply as the doctor sees it, newest first: when it should run out, and how many
+        weren't logged against it. Doses on the supply date count towards it; today's don't yet."""
+        out = []
+        for p in supply_periods(s):
+            end = min(date.fromisoformat(p["until"]), today) if p["until"] else today
+            row = conn.execute(
+                "SELECT COALESCE(SUM(value_num), 0) AS n FROM entries WHERE tracker_id = ? AND day >= ? AND day < ?",
+                (tracker_id, p["day"], end.isoformat()),
+            ).fetchone()
+            view = by_script(p, per_day, float(row["n"] or 0), today)
+            if view:
+                out.append(view)
+        return out[::-1]
 
     def get_supply(self, user_id: str, tracker_id: int) -> dict:
         tracker = self.db.get_tracker(user_id, tracker_id)
@@ -2028,6 +2046,9 @@ class Engine:
             merged = {**current, **data}
             if "count" in data and not data.get("count_at"):
                 merged["count_at"] = iso(now)  # "how many do you have now?" means now
+            if (current["last_refill"] and merged.get("last_refill") and merged["last_refill"] > current["last_refill"]):
+                # a later supply date is a new supply: the one before goes into the history
+                merged = record_supply(merged, current["last_refill"], current["supplied"] or current["pack"])
             clean = normalise_supply(merged)
             conn.execute(
                 "INSERT INTO supplies (tracker_id, user_id, settings, updated_at) VALUES (?, ?, ?, ?) "
@@ -2052,7 +2073,9 @@ class Engine:
                 raise ValidationError("How many did you get?")
             day = data.get("day") or self._local_today(now).isoformat()
             stock = max(0.0, float(s["count"] or 0) - self._used_since(conn, tracker_id, s["count_at"]))
-            new = {**s, "count": stock + quantity, "count_at": iso(now), "last_refill": day}
+            new = {**s, "count": stock + quantity, "count_at": iso(now), "last_refill": day, "supplied": quantity}
+            if s["last_refill"] and s["last_refill"] != day:
+                new = record_supply(new, s["last_refill"], s["supplied"] or s["pack"])
             script = data.get("new_script")
             if isinstance(script, dict):
                 new["repeats"] = script.get("repeats")
