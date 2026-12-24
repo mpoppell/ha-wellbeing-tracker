@@ -24,6 +24,7 @@ from fastapi.staticfiles import StaticFiles
 from . import __version__
 from . import companion
 from .api import build_router
+from .export import export_person
 from .db import Database, NotFound
 from .engine import Engine
 from .ha import HomeAssistant
@@ -156,6 +157,11 @@ def create_app(settings: Settings, background: bool = False) -> FastAPI:
         if not user:
             raise NotFound("No such person in Wellbeing")
         return user
+
+    @app.get("/api/integration/export")
+    def integration_export(user_id: str) -> dict:
+        """One person's data, for the one-time move into Stimworld."""
+        return export_person(db, user_id)
 
     @app.post("/api/integration/answer")
     async def integration_answer(payload: dict = Body(...)) -> dict:
