@@ -4936,7 +4936,7 @@ const medSection = (title, items, opts = {}) => (items.length || opts.empty) ? e
   el("div", { class: "med-group-head" }, el("h2", {}, title), opts.action || null),
   items.length ? el("div", { class: "panel" }, items) : el("p", { class: "hint" }, opts.empty)) : null;
 
-function medRow(i, opts = {}) {
+function medicalRow(i, opts = {}) {
   const sub = opts.sub !== undefined ? opts.sub : itemSummary(i);
   const main = el("button", { type: "button", class: "med-row-main", onclick: () => openMedicalItem(i) },
     el("span", { class: "row-name" }, i.title),
@@ -5007,7 +5007,7 @@ function nowList(view) {
 
   const visitRows = visits.map((v) => {
     const n = asks.filter((a) => sameWho(a, v) && whoOf(v)).length;
-    return medRow(v, { aside: n ? el("span", { class: "row-aside" }, `${n} to bring up`) : null });
+    return medicalRow(v, { aside: n ? el("span", { class: "row-aside" }, `${n} to bring up`) : null });
   });
   // what to bring up, grouped by who it's for
   const byWho = new Map();
@@ -5019,7 +5019,7 @@ function nowList(view) {
   const askRows = [];
   for (const [who, list] of [...byWho].sort(([a], [b]) => (a === "" ? 1 : b === "" ? -1 : a.localeCompare(b)))) {
     if (byWho.size > 1 || who) askRows.push(el("div", { class: "row med-subhead" }, who || "Anyone"));
-    for (const a of list) askRows.push(medRow(a, { lead: doneBtn(a), sub: itemSummary({ ...a, who: null }) }));
+    for (const a of list) askRows.push(medicalRow(a, { lead: doneBtn(a), sub: itemSummary({ ...a, who: null }) }));
   }
   for (const x of scriptAsks) {
     askRows.push(el("div", { class: "row mrow" },
@@ -5034,9 +5034,9 @@ function nowList(view) {
   return el("div", {},
     medSection("Coming up", visitRows),
     medSection("To bring up", askRows, { action: copy }),
-    medSection("Health issues", issues.map((i) => medRow(i))),
+    medSection("Health issues", issues.map((i) => medicalRow(i))),
     medSection("Scripts", scripts),
-    medSection("Due soon", due.map((i) => medRow(i, { aside: el("span", { class: `row-aside${i.due_day < today ? " overdue" : ""}` }, i.due_day < today ? "Overdue" : shortDate(i.due_day)) }))),
+    medSection("Due soon", due.map((i) => medicalRow(i, { aside: el("span", { class: `row-aside${i.due_day < today ? " overdue" : ""}` }, i.due_day < today ? "Overdue" : shortDate(i.due_day)) }))),
     empty ? medEmpty() : null);
 }
 
@@ -5116,9 +5116,9 @@ function recordsList() {
     jabs.set(v.title.toLowerCase(), v);
   }
   const shown = [
-    medSection("Allergies", allergies.map((i) => medRow(i, { aside: i.status === "resolved" ? el("span", { class: "row-aside" }, "Outgrown") : null }))),
+    medSection("Allergies", allergies.map((i) => medicalRow(i, { aside: i.status === "resolved" ? el("span", { class: "row-aside" }, "Outgrown") : null }))),
     medSection("Records", records.map(recordRow)),
-    medSection("Vaccinations", [...jabs.values()].sort((a, b) => a.title.localeCompare(b.title)).map((i) => medRow(i))),
+    medSection("Vaccinations", [...jabs.values()].sort((a, b) => a.title.localeCompare(b.title)).map((i) => medicalRow(i))),
   ].filter(Boolean);
   return el("div", {}, shown.length ? shown : el("div", { class: "panel med-empty" },
     el("p", {}, "Keep the things you're always asked for: allergies, your glasses prescription, vaccinations, your blood type."),
@@ -5134,7 +5134,7 @@ function recordRow(i) {
   let extra = null;
   if (d.template === "glasses" && d.glasses) extra = glassesTable(d.glasses);
   else if (d.rows && d.rows.length) extra = el("dl", { class: "facts med-facts" }, d.rows.flatMap((r) => [el("dt", {}, r.label), el("dd", {}, r.value)]));
-  return medRow(i, { below: extra });
+  return medicalRow(i, { below: extra });
 }
 
 const GLASSES_COLS = [["sph", "Sphere"], ["cyl", "Cylinder"], ["axis", "Axis"], ["add", "Add"]];
@@ -5197,7 +5197,7 @@ function historyList(view) {
           el("span", { class: "row-name" }, `${e.t.name}: ${plainNum(p.quantity)} supplied`),
           el("span", { class: "row-sub" }, `${shortDate(p.day)} · by the script, ${p.current ? "runs" : "ran"} out ${p.runs_out_text}. ${missedText(p, word)}`)))));
     } else {
-      rows.push(el("div", { class: "panel" }, medRow(e.item, { aside: el("span", { class: "row-aside" }, MED_KINDS[e.kind].short) })));
+      rows.push(el("div", { class: "panel" }, medicalRow(e.item, { aside: el("span", { class: "row-aside" }, MED_KINDS[e.kind].short) })));
     }
   }
   return el("div", {}, events.length ? [search, chips] : null,
