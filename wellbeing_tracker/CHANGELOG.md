@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.37.1
+
+**Check-in shows your medicines again.**
+
+- Meds/Supplements on Check-in showed an empty row for each medicine, with no name, Log button, doses or supply. The screen had two parts with the same name, and Medical's version was drawing Check-in's rows. Medical's is now called something else, and a test stops two parts of the screen sharing a name again.
+
 ## 0.37.0
 
 **Ready to move into Stimworld.** Nothing you see or do changes.
