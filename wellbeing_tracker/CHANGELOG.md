@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.36.1
+
+**The engine is split into small files.** Nothing you see or do changes.
+
+- `app/engine.py` (145 KB) is now `app/engine/`, a folder of 17 small files, one job each: schedules, planning doses, waking up, sending, answers, undo, check-ins, water, good things, delivery, supplies, to-do lists, sleep and the overview. Each starts with a note saying what it's for.
+- This is the first step of moving Wellbeing into Stimworld.
+
 ## 0.36.0
 
 **Prescribed date: when you should see your doctor.**
