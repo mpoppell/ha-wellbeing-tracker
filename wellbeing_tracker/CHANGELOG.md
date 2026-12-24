@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.37.0
+
+**Ready to move into Stimworld.** Nothing you see or do changes.
+
+- Stimworld can ask for one person's data, to copy it across: every row that belongs to them and the layout to put it in. Only Wellbeing's own key opens it, the same key its Home Assistant integration uses.
+
 ## 0.36.1
 
 **The engine is split into small files.** Nothing you see or do changes.
