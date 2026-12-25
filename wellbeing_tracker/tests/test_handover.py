@@ -30,7 +30,7 @@ def test_answers_from_the_phone_are_ignored_once_handed_over(env):
     with db.connect() as conn:
         rid = conn.execute("SELECT id FROM reminders ORDER BY id DESC").fetchone()[0]
     engine.handed_over = True
-    run(engine.handle_event("mobile_app_notification_action", {"action": f"WELLBEING_TAKEN_{rid}"}))
+    run(engine.handle_event("mobile_app_notification_action", {"action": f"WBT_TAKEN_{rid}"}))
     assert dose_rows(db, v["id"])[0]["status"] == "due"
 
 
