@@ -70,6 +70,7 @@ class Engine(PeoplePart, RunningPart, PlanningPart, WakePart, SendingPart, Answe
         self._next_source_sync: datetime | None = None
         self._ha_states: dict[str, dict] = {}   # states that wake-up and "only when" schedules need
         self._conditions_at: datetime | None = None
+        self.handed_over = False  # handed to Stimworld: no planning, sending or answering (see handover.py)
         self._wake_seen: dict[str, str] = {}    # user -> charger last_changed already looked at
         self._wake_guess: dict[str, str] = {}   # user -> charging sensor found from their phone
         self._wake_warned: set[tuple[str, str]] = set()  # (user, day) already told there's no charger

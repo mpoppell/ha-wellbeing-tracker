@@ -21,6 +21,8 @@ class RunningPart:
             await asyncio.sleep(interval)
 
     async def tick(self) -> None:
+        if self.handed_over:
+            return  # Stimworld sends the reminders now
         try:
             await self._read_conditions(self.clock())
         except Exception:
@@ -61,8 +63,8 @@ class RunningPart:
     async def handle_event(self, event_type: str, data: dict) -> None:
         if event_type == "mobile_app_notification_action":
             action = str(data.get("action") or "")
-            if not action.startswith(ACTION_PREFIX):
-                return
+            if not action.startswith(ACTION_PREFIX) or self.handed_over:
+                return  # once handed over, Stimworld answers these
             verb, _, rid = action[len(ACTION_PREFIX):].rpartition("_")
             if not rid.isdigit():
                 return

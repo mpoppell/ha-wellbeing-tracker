@@ -11,6 +11,7 @@ import asyncio
 import logging
 import os
 import secrets
+import sqlite3
 from contextlib import asynccontextmanager
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -24,7 +25,8 @@ from fastapi.staticfiles import StaticFiles
 from . import __version__
 from . import companion
 from .api import build_router
-from .export import export_person
+from .export import export_person, import_person
+from .handover import MOVED, Handover
 from .db import Database, NotFound
 from .engine import Engine
 from .ha import HomeAssistant
@@ -41,6 +43,11 @@ def _zone(name: str | None) -> ZoneInfo | None:
         return ZoneInfo(name) if name else None
     except (ZoneInfoNotFoundError, ValueError):
         return None
+
+
+# Still answered once handed over: the Awake switch, and handing over and back.
+STILL_OPEN = {"/api/integration/wake", "/api/integration/asleep", "/api/integration/wake_source",
+              "/api/integration/handover", "/api/integration/takeback"}
 
 
 def create_app(settings: Settings, background: bool = False) -> FastAPI:
@@ -85,7 +92,17 @@ def create_app(settings: Settings, background: bool = False) -> FastAPI:
     app.state.db = db
     app.state.ha = ha
     app.state.engine = engine
+    handover = Handover(settings.data_dir)
+    engine.handed_over = handover.state() is not None
     app.state.settings = settings
+
+    @app.middleware("http")
+    async def refuse_changes_once_handed_over(request: Request, call_next):
+        # Runs after only_from_ingress (middleware added later runs first, so this one is declared first).
+        if (engine.handed_over and request.method not in ("GET", "HEAD", "OPTIONS")
+                and request.url.path.startswith("/api/") and request.url.path not in STILL_OPEN):
+            return JSONResponse({"detail": MOVED}, status_code=409)
+        return await call_next(request)
 
     @app.middleware("http")
     async def only_from_ingress(request: Request, call_next):
@@ -121,6 +138,7 @@ def create_app(settings: Settings, background: bool = False) -> FastAPI:
             "username": user["username"],
             "display_name": user["display_name"],
             "first_seen": user["first_seen"],
+            "handed_over": handover.state(),
         }
 
     @app.get("/api/status")
@@ -162,6 +180,32 @@ def create_app(settings: Settings, background: bool = False) -> FastAPI:
     def integration_export(user_id: str) -> dict:
         """One person's data, for the one-time move into Stimworld."""
         return export_person(db, user_id)
+
+    @app.post("/api/integration/handover")
+    async def integration_handover(payload: dict = Body(...)) -> dict:
+        """Stimworld takes over: stop reminding and answering, clear Wellbeing's to-do items, refuse changes."""
+        user = _person(str(payload.get("user_id") or ""))
+        state = handover.hand_over(user["id"])
+        engine.handed_over = True
+        try:
+            await engine.clear_todos()
+        except Exception:  # Home Assistant away: Stimworld still takes over; the items say "From Wellbeing"
+            log.exception("Clearing Wellbeing's to-do items failed")
+        return {"handed_over": True, "at": state["at"]}
+
+    @app.post("/api/integration/takeback")
+    async def integration_takeback(payload: dict = Body(...)) -> dict:
+        """Stimworld hands the log back: put its log in place of ours, then start again."""
+        user = _person(str(payload.get("user_id") or ""))
+        try:
+            with db.connect() as conn:
+                import_person(conn, user["id"], payload.get("data") or {})
+        except (ValueError, sqlite3.Error) as err:
+            raise ValidationError(f"Couldn't take the log back: {err}") from None
+        handover.take_back()
+        engine.handed_over = False
+        await engine.tick()
+        return {"handed_over": False}
 
     @app.post("/api/integration/answer")
     async def integration_answer(payload: dict = Body(...)) -> dict:

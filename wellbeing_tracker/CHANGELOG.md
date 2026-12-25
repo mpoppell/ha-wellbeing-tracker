@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.38.0
+
+**Ready to hand over to Stimworld.** Nothing changes until you press Take over in Stimworld (Settings → Health). Then:
+
+- Wellbeing stops sending, repeating and answering reminders, and takes its items off your Health to-do list. Stimworld sends your reminders from then on, and answers notifications already on your phone.
+- Its screens stay readable, with a note that your log is in Stimworld. Changes aren't saved here.
+- The Awake switch keeps working as before.
+- If you hand back from Stimworld, Wellbeing takes the log back, with everything you logged in Stimworld, and carries on.
+
 ## 0.37.1
 
 **Check-in shows your medicines again.**
