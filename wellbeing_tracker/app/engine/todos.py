@@ -12,6 +12,19 @@ from .basics import Outbox, iso, log, parse
 
 
 class TodosPart:
+    async def clear_todos(self) -> None:
+        """Take every item Wellbeing put on a to-do list off it, and forget them: for handing over to Stimworld."""
+        with self.db.connect() as conn:
+            doses = conn.execute("SELECT todo_list, uid, summary FROM dose_todos").fetchall()
+            supplies = conn.execute("SELECT todo_list, summary FROM supply_todos WHERE dismissed = 0").fetchall()
+        for r in doses:
+            await self.ha.call_service("todo", "remove_item", {"entity_id": r["todo_list"], "item": r["uid"] or r["summary"]})
+        for r in supplies:
+            await self.ha.call_service("todo", "remove_item", {"entity_id": r["todo_list"], "item": r["summary"]})
+        with self.db.connect() as conn:
+            conn.execute("DELETE FROM dose_todos")
+            conn.execute("DELETE FROM supply_todos")
+
     def _supply_todos(self, conn, now: datetime, out: Outbox, seen: dict[str, list[dict]] | None = None) -> None:
         """Keep refills and new scripts on the person's to-do list: added when a warning starts,
         moved when its date changes, ticked off when it clears (a refill logged, a new script).

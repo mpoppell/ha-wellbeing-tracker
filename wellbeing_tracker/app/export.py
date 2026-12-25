@@ -1,5 +1,6 @@
-"""One person's data, for the one-time move into Stimworld: every row that belongs to them, and the
-schema to put it in. Only the companion key reaches it (see main.py's middleware)."""
+"""One person's data, for the move into Stimworld: every row that belongs to them, and the schema to
+put it in; and putting it back when Stimworld hands it back. Only the companion key reaches it (see
+main.py's middleware)."""
 
 from __future__ import annotations
 
@@ -47,3 +48,40 @@ def _within(conn, table: str, column: str, ids: list[int]):
         return []
     marks = ",".join("?" * len(ids))
     return conn.execute(f"SELECT * FROM {table} WHERE {column} IN ({marks})", ids)
+
+
+# Wellbeing removed these to-do items from Home Assistant when it handed over, so they don't come back.
+NOT_TAKEN_BACK = ("dose_todos", "supply_todos")
+
+
+def import_person(conn, user_id: str, data: dict) -> dict[str, int]:
+    """Replace one person's rows with Stimworld's, in one transaction. Other people's rows stay."""
+    tables = data.get("tables") or {}
+    if [u.get("id") for u in tables.get("users") or []] != [user_id]:
+        raise ValueError("That isn't this person's log")
+    conn.row_factory = sqlite3.Row
+    known = {r["name"] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    trackers = [r["id"] for r in conn.execute("SELECT id FROM trackers WHERE user_id = ?", (user_id,))]
+    doses = [r["id"] for r in conn.execute("SELECT id FROM doses WHERE user_id = ?", (user_id,))]
+    conn.execute("PRAGMA foreign_keys = OFF")
+    counts: dict[str, int] = {}
+    for name in sorted(known - {"sqlite_sequence"}):
+        cols = [r["name"] for r in conn.execute(f"PRAGMA table_info({name})")]
+        if name == "users":
+            conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+        elif "user_id" in cols:
+            conn.execute(f"DELETE FROM {name} WHERE user_id = ?", (user_id,))
+        elif name in BY_TRACKER or name in BY_DOSE:
+            column, ids = ("tracker_id", trackers) if name in BY_TRACKER else ("dose_id", doses)
+            if ids:
+                conn.execute(f"DELETE FROM {name} WHERE {column} IN ({','.join('?' * len(ids))})", ids)
+        else:
+            raise RuntimeError(f"Don't know whose rows {name} holds")
+        rows = [] if name in NOT_TAKEN_BACK else tables.get(name) or []
+        for row in rows:
+            keys = [k for k in row if k in cols]
+            conn.execute(f"INSERT INTO {name} ({', '.join(keys)}) VALUES ({', '.join('?' * len(keys))})",
+                         [row[k] for k in keys])
+        counts[name] = len(rows)
+    conn.execute("PRAGMA foreign_keys = ON")
+    return counts

@@ -4269,6 +4269,7 @@ async function start() {
     watchSwipe();
     [state.me, state.meta] = await Promise.all([api("GET", "api/me"), api("GET", "api/meta")]);
     await refreshTrackers();
+    if (state.me.handed_over) movedBanner();
   } catch (err) {
     document.getElementById("view").replaceChildren(
       el("p", { class: "form-error" }, `Couldn't start: ${err.message}`));
@@ -4277,6 +4278,13 @@ async function start() {
   route();
 }
 
+
+// Once Stimworld has taken over, this stays readable but changes are refused: say so above every screen.
+function movedBanner() {
+  const view = document.getElementById("view");
+  view.before(el("div", { class: "banner moved", role: "status" },
+    el("span", {}, "Your health log is in Stimworld now. Wellbeing stays readable, but changes won't save here: make them in Stimworld's Health page.")));
+}
 
 
 /* ================= three good things ================= */
